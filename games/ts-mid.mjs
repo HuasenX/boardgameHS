@@ -88,7 +88,7 @@ function summit(s,e,h,choice){
 
 function missileEnvy(s,e,h,choice){
   const p=e.p, enemy=1-p, hand=s.hands[enemy]
-  if(!hand.length) return false
+  if(!hand.some(id=>cards[id].ops>0)) return false
   const highest=Math.max(...hand.map(id=>cards[id].ops))
   const tied=hand.filter(id=>cards[id].ops===highest)
   if(choice===undefined && tied.length>1)
@@ -283,8 +283,8 @@ export function event(s,e,h,choice){
       h.vp(USSR,opec.filter(c=>control(s,c)===USSR).length)
       break
     case 62:
-      s.revealed[US]=true
-      h.free(USSR,1)
+      s.revealed[US]=[...s.hands[US]]
+      h.free(USSR,h.ops(USSR,62))
       break
     case 63: return give({targets:ids.filter(c=>countries[c].region==='af'||countries[c].sea),count:4,cap:1,title:'在非洲或东南亚不同国家各增加 1 点美国影响力'})
     case 64: put(US,1,'panama','costarica','venezuela');break

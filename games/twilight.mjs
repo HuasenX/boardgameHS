@@ -16,7 +16,7 @@ export const rules=[
 '影响力｜双方点数差达到稳定度即控制该国。每次行动只选一种行动方式。可在行动轮开始时已有己方影响力或与其相邻的国家，以及邻接本国的国家放置。对方控制的国家每点须花 2 点行动值，其余花 1 点。',
 '调整阵营｜每次花 1 点，目标须有对方影响力。双方掷骰，控制每个邻国及相邻超级大国各加 1，在目标国影响力更多的一方再加 1。低者移除差额。',
 '政变｜掷骰加行动值，减去稳定度的两倍。正差值先移除对手影响力，剩余再加己方。战场国政变通常令 DEFCON 降一级。DEFCON 为 4 时欧洲禁止政变与调整，3 时再禁亚洲，2 时再禁中东。',
-'太空与中国牌｜太空竞赛按下一格要求掷骰。先到第 2、4、6、8 格可分别获得额外尝试、后选头条、弃一张留牌、额外行动轮，直至对手追上。中国牌全部用于亚洲多 1 点，使用后背面朝上交给对手，回合结束翻开。',
+'太空与中国牌｜太空竞赛按下一格要求掷骰。先到第 2、4、6、8 格可分别获得额外尝试、后选头条、弃一张非计分留牌、每回合最多行动 8 轮，直至对手追上。中国牌全部用于亚洲多 1 点，使用后背面朝上交给对手，回合结束翻开。',
 '计分｜回合结束时军事行动不足 DEFCON 的一方按差额扣分。计分牌不可留到回合结束。VP 向美国为正，向苏联为负。达到 20 VP、计分时控制欧洲或对手令 DEFCON 降至 1 可提前取胜。第 10 回合结束后六区总计分，中国牌持有者再得 1 分。'
 ].join('\n')
 const names=['苏联','美国']
@@ -27,7 +27,7 @@ const spaceDie=[0,3,4,3,4,3,4,3,2]
 const spacePoints=[[0,0],[2,1],[0,0],[2,0],[0,0],[3,1],[0,0],[4,2],[2,0]]
 const ability=(s,p,n)=>s.space[p]>=n&&s.space[1-p]<n
 const normal=s=>s.turn<=3?6:7
-const extra=(s,p)=>ability(s,p,8)||(p===1&&s.flags[86])
+const roundLimit=(s,p)=>ability(s,p,8)||(p===1&&s.flags[86])?8:normal(s)
 const sign=p=>p===1?1:-1
 const clamp=(x,l,r)=>Math.max(l,Math.min(r,x))
 const title=id=>'《'+cards[id].name+'》'
@@ -53,14 +53,14 @@ function remove(list,id){
   if(i<0)throw Error('牌不在手中')
   list.splice(i,1)
 }
-function ops(s,p,id){
-  const c=cards[id]
-  if(!c.ops)return 0
+function ops(s,p,id,base=cards[id].ops){
+  if(!base)return 0
   const f=s.flags
   const purge=f.purgeBySeat?.[p]??(f[31]===p?f.purgeCount||1:0)
-  return clamp(c.ops+Number(!!f[p?25:51])-purge,1,4)
+  return clamp(base+Number(!!f[p?25:51])-purge,1,4)
 }
-const nuclear=(s,p,id)=>C[id].bg&&!(p===1&&s.flags[41])
+// Free coups granted by events (#47, #96) still lower DEFCON under #41.
+const nuclear=(s,p,id,opts)=>C[id].bg&&(opts.noMil||p!==1||!s.flags[41])
 function allowed(s,p,id,mode,opts={}){
   const c=C[id],f=s.flags
   if(!c||!s.inf[id][1-p]||opts.targets&&!opts.targets.includes(id))return false
@@ -128,7 +128,7 @@ function helpers(s,job){
         s.hands[p].push(s.deck.pop())
       }
     },
-    ops:(p,id)=>ops(s,p,id),
+    ops:(p,id,base)=>ops(s,p,id,base),
     discard(p,id){
       remove(s.hands[p],id)
       if(id===49)delete f[49]
@@ -155,7 +155,7 @@ function helpers(s,job){
       h.add(1-p,id,-removed)
       h.add(p,id,change-removed)
       if(!opts.noMil)h.mil(p,power)
-      if(nuclear(s,p,id))h.defcon(s.defcon-1)
+      if(nuclear(s,p,id,opts))h.defcon(s.defcon-1)
       if(p===1&&f[109])h.vp(0,1)
       return removed
     },
@@ -227,8 +227,8 @@ function operations(s,e,h,choice){
   const choices=available.map(id=>{
     if(e.mode==='influence')return country(id,' · '+cost(s,p,id)+' 点')
     if(e.mode==='coup'){
-      const fatal=s.flags[40]===p||(nuclear(s,p,id)&&s.defcon===2&&p===s.active)
-      return country(id,' · '+(power+bonus(s,e,id))+' 点'+(fatal?' · 将导致落败':nuclear(s,p,id)?' · DEFCON −1':''))
+      const fatal=s.flags[40]===p||(nuclear(s,p,id,opts)&&s.defcon===2&&p===s.active)
+      return country(id,' · '+(power+bonus(s,e,id))+' 点'+(fatal?' · 将导致落败':nuclear(s,p,id,opts)?' · DEFCON −1':''))
     }
     return country(id,' · 我方修正 '+modifier(s,p,id)+'，对方 '+modifier(s,1-p,id))
   })
@@ -246,7 +246,7 @@ function playable(s,p,id){
     case 7:return !f[83]
     case 13:return !f[65]
     case 21:return f[16]||f[23]
-    case 32:return s.hands[p].some(k=>cards[k].side===1-p)
+    case 32:return s.phase!=='headline'&&s.hands[p].some(k=>cards[k].side===1-p)
     case 48:return ids.reduce((n,k)=>n+(C[k].bg&&control(s,k)!==null?sign(control(s,k)):0),0)>0
     case 55:return !f[96]
     case 56:return !f[110]
@@ -256,6 +256,7 @@ function playable(s,p,id){
     case 85:return s.space[1]>s.space[0]
     case 100:return s.defcon===2
     case 101:return f[68]
+    case 103:return s.phase==='headline'
     case 104:return s.turn<8
     case 105:return control(s,'uk')===1
     case 108:return ids.some(k=>C[k].region==='me'&&control(s,k)===1)
@@ -279,7 +280,7 @@ function cardModes(s,p,id){
 function moves(s,p){
   const hand=s.hands[p],f=s.flags
   const scores=hand.filter(id=>cards[id].scoring).map(id=>pick('score',id,'立即计分'))
-  const left=Math.max(1,normal(s)+Number(!!extra(s,p))-s.ar+1)
+  const left=Math.max(1,roundLimit(s,p)-s.ar+1)
   const forced=f[49]===p&&hand.includes(49)
   const trapped=f[p?42:44]
   if(scores.length>=left){
@@ -353,6 +354,9 @@ function resolveEvent(s,e,h,choice){
     }
     h.log('结算'+title(id))
   }
+  // Don't recycle the parent card while a nested event is resolving.
+  // E.g. Grain Sales -> Star Wars must not retrieve Grain Sales itself.
+  const pending=s.queue.length
   let ok
   if(c.scoring){
     if(s.flags[73]&&['as','me'].includes(c.scoring)&&choice===undefined){
@@ -373,7 +377,9 @@ function resolveEvent(s,e,h,choice){
     // still removed (workbook Rules, row 88). Missing prerequisites differ.
     const blocked=(id===55&&s.flags[96])||(id===59&&s.flags[97])
     const pile=c.star&&(ok!==false||blocked)?'removed':'discard'
-    s[pile].push(id)
+    const children=s.queue.length-pending
+    if(pile==='discard'&&children>0)s.queue.splice(children,0,{type:'discard',id})
+    else s[pile].push(id)
   }
 }
 function newTurn(s,h){
@@ -463,14 +469,14 @@ function runJob(s,e,h,x,p){
       return useCard(s,e.p,x,h,true)
     case 'round':{
       s.revealed=[false,false];s.peek=[[],[]]
-      s.phase='action';s.active=e.p;s.ar=e.ar;s.norad=false
-      s.access=players.map(q=>reach(s,q))
-      if(e.ar<=normal(s)||extra(s,e.p)){
+      if(e.ar<=roundLimit(s,e.p)){
+        s.phase='action';s.active=e.p;s.ar=e.ar;s.norad=false
+        s.access=players.map(q=>reach(s,q))
         h.log('第 '+s.turn+' 回合 · 行动轮 '+e.ar+' · '+names[e.p])
         s.queue.push({type:'action',p:e.p},{type:'norad'})
       }
       if(e.p===0)s.queue.push({type:'round',p:1,ar:e.ar})
-      else s.queue.push(e.ar<=normal(s)?{type:'round',p:0,ar:e.ar+1}:{type:'end'})
+      else s.queue.push(players.some(q=>e.ar<roundLimit(s,q))?{type:'round',p:0,ar:e.ar+1}:{type:'end'})
       return
     }
     case 'action':{
@@ -553,12 +559,19 @@ export function view(s,p){
   const prompted=w&&(w.seat===p||w.seat===-1)&&(!choosing||s.headlines[p]==null)
   const headlines=s.headlines.map((id,i)=>!choosing||p===i||ability(s,p,4)?id:null)
   const handSizes=s.hands.map(hand=>hand.length)
-  const exposed=s.revealed[1-p]||(p===0&&s.flags[98])
+  // #98 is continuous. #26 and #62 show just the cards held at resolution.
+  // Older saved rooms recorded only a boolean for a one-time reveal.
+  const shown=s.revealed[1-p]
+  const live=p===0&&s.flags[98]
+  const enemyHand=(live||shown===true)?s.hands[1-p]:shown||null
+  const ours=[...s.hands[p]]
+  if(s.china===p)ours.push(6)
+  const handOps=Object.fromEntries(ours.map(id=>[id,ops(s,p,id)]))
   return structuredClone({
     optional:s.optional,serial:s.serial,turn:s.turn,ar:s.ar,phase:s.phase,active:s.active,inf:s.inf,vp:s.vp,
     defcon:s.defcon,space:s.space,spaceAttempts:s.spaceAttempts,mil:s.mil,china:s.china,chinaUp:s.chinaUp,
     flags:s.flags,discard:s.discard,removed:s.removed,deckCount:s.deck.length,
-    hand:s.hands[p],handSizes,enemyHand:exposed?s.hands[1-p]:null,peek:s.peek[p],
+    hand:s.hands[p],handOps,handSizes,enemyHand,enemySnapshot:!!shown&&!live,peek:s.peek[p],
     headlines,selectingHeadline:choosing,current:e?.id??null,mode:e?.mode??null,options,
     prompt:s.result?s.result.reason:prompted?w.prompt:'等待'+names[1-p]+'选择'
   })

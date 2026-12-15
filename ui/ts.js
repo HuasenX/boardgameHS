@@ -236,8 +236,26 @@ function cardButton(id, playable, note='') {
     `ts-card ts-f${c.side} ${playable?'ts-playable':''}`)
 }
 
-function listCards(ids) {
-  return `<div class="ts-tags">${ids.length ? ids.map(id=>tag(`${esc(cards[id].name)}`,`data-card="${id}"`,`ts-f${cards[id].side}`)).join(''):'无'}</div>`
+function activeCards(v) {
+  const active = Object.keys(v.flags || {}).filter(k=>cards[k]).map(Number)
+  if (v.flags.oil && !active.includes(86)) active.push(86)
+  return active
+}
+
+function effectLabel(id,f) {
+  if (id===31) {
+    const counts=f.purgeBySeat??sides.map((_,p)=>p===f[31]?f.purgeCount||1:0)
+    return counts.map((n,p)=>n?sides[p]+' −'+n:'').filter(Boolean).join('，')
+  }
+  if (id===40) return sides[f[id]]+'政变即负'
+  if (id===49) return sides[f[id]]+'须用行动点'
+  if (id===69) return sides[f[id]]+'政变 +1'
+  if (id===94) return regions[f[id]]
+  if (id===86 && !f[86]) return '禁止触发石油输出国组织'
+  return ''
+}
+function listCards(ids,flags) {
+  return `<div class="ts-tags">${ids.length ? ids.map(id=>tag(esc([cards[id].name,flags&&effectLabel(id,flags)].filter(Boolean).join(' · ')),`data-card="${id}"`,`ts-f${cards[id].side}`)).join(''):'无'}</div>`
 }
 function hand(room, usable) {
   const v = room.view
@@ -261,10 +279,10 @@ function promptBox(room, usable, targets, options) {
     options.some(o=>!String(o.value).startsWith('cancel:')) ? '轮到你了' : '等待对手'
   const current = cards[v.current]
   const extra = options.map((o,i)=>!o.country && !o.card?actionBtn(o,i):'').join('')
-  const flags = Object.keys(v.flags || {}).filter(k=>cards[k])
+  const flags = activeCards(v)
   const mini = [
-    [v.enemyHand,'对手手牌'],[v.peek,'查看牌面'],[v.headlines?.filter(Boolean),'头条'],[flags,'生效中']
-  ].map(([arr,label])=>arr?.length ? `<div class="ts-special"><span>${label}</span>${listCards(arr)}</div>`:'').join('')
+    [v.enemyHand,v.enemySnapshot?'事件时的对手手牌':'对手手牌'],[v.peek,'查看牌面'],[v.headlines?.filter(Boolean),'头条'],[flags,'生效中']
+  ].map(([arr,label])=>arr?.length ? `<div class="ts-special"><span>${label}</span>${listCards(arr,arr===flags?v.flags:null)}</div>`:'').join('')
   return `<div class="ts-prompt ${done?'ts-complete':''}">
       <div class="ts-now"><b>${header}</b>${!done && current ? tag(esc(current.name),`data-card="${current.id}"`,'ts-current'):''}</div>
       <p aria-live="polite">${esc(result?.reason || (done?'超过 48 小时未完成，房间已关闭。':v.prompt))}</p>
@@ -328,25 +346,31 @@ function detailsCountry(v,id) {
     <p>相邻地区　${c.links.map(x=>esc(title(x))).join('、')}</p>
   </div>`
 }
-function detailsCard(id) {
+function detailsCard(id,v) {
   const c = cards[id]
+  const adjusted = v.handOps?.[id]
+  const change = adjusted!=null && adjusted!==c.ops
+  const preview = c.scoring ? score(v,c.scoring) : null
   return `<div class="ts-detailcard ts-f${c.side}">
     <div class="ts-edge">${stamp(c)}<b>${esc(c.name)}${c.star?'*':''}</b></div>
     <span>${esc(c.en)} · #${id}</span>
     ${picture(id)}
     <strong>${id===6?'中国牌':eras[c.era]} · ${c.scoring?'区域计分':(sides[c.side] || '双方')+'事件 · '+c.ops+' 行动点'}</strong>
+    ${change?`<p class="ts-outlook">我方当前行动点 <b>${adjusted}</b> · 头条仍按 ${c.ops} 点排序</p>`:''}
+    ${preview?`<p class="ts-outlook">当前局面 · ${esc(preview.description)}${preview.winner===null?' · '+(preview.vp?sides[Number(preview.vp>0)]+'净得 '+Math.abs(preview.vp)+' VP':'双方持平'):''}</p>`:''}
     <p>${esc(c.text)}</p>
     ${c.star?'<small>* 事件发生后移出游戏</small>':''}
   </div>`
 }
 
 function piles(v) {
-  const flags = Object.keys(v.flags || {}).filter(k=>cards[k])
+  const flags = activeCards(v)
   return `<h2>牌库与进度</h2>
     <p>抽牌堆 ${v.deckCount} 张　中国牌归${sides[v.china]}，${v.chinaUp?'正面':'背面'}朝上。</p>
     <table class="ts-progress"><thead><tr><th>阵营</th><th>手牌</th><th>军事行动</th><th>太空竞赛</th></tr></thead>
     <tbody>${sides.map((n,i)=>`<tr><th>${n}</th><td>${v.handSizes[i]}</td><td>${v.mil[i]} / 5</td><td>${v.space[i]} / 8</td></tr>`).join('')}</tbody></table>
-    <p>本轮太空竞赛尝试次数　苏联 ${v.spaceAttempts[0]}，美国 ${v.spaceAttempts[1]}。</p>
+    <p>若现在结算军事行动（DEFCON ${v.defcon}），${sides.map((side,p)=>side+(v.defcon>v.mil[p]?'缺 '+(v.defcon-v.mil[p])+' 点':'已达标')).join('，')}。</p>
+    <p>本回合太空竞赛尝试次数　苏联 ${v.spaceAttempts[0]}，美国 ${v.spaceAttempts[1]}。</p>
     <details><summary>区域计分预览</summary>
       ${[...Object.keys(regions),'sea'].map(r=>`<p>${esc(score(v,r).description)}</p>`).join('')}
       <p>预览按当前局面分别计算。若穿梭外交生效，实际计分结果还取决于排除的国家。</p>
@@ -357,7 +381,7 @@ function piles(v) {
         `<tr><td>${i+1}</td><td>${[2,2,2,2,3,3,3,4][i]}+</td><td>1–${[3,4,3,4,3,4,3,2][i]}</td><td>${gain}</td></tr>`).join('')}</tbody></table>
       <p>先到第 8 格还能选择额外行动轮。先到者得到的特殊能力在对手追上时失效。</p>
     </details>
-    <h3>生效事件</h3>${listCards(flags)}
+    <h3>生效事件</h3>${listCards(flags,v.flags)}
     <h3>弃牌堆 · ${v.discard.length}</h3>${listCards([...v.discard].reverse())}
     <h3>已移出 · ${v.removed.length}</h3>${listCards([...v.removed].reverse())}
     <details><summary>全部卡牌</summary>${listCards(Object.keys(cards).filter(k=>v.optional!==false||+k<=103))}</details>`
@@ -388,6 +412,10 @@ export function renderTable(root,room,send) {
     state = {key:room.id+':'+room.seat,scroll:0}
   }
   const local = state
+  // While both players are choosing headlines, a remote submission can
+  // arrive before the local selection is confirmed. Keep that card open.
+  const pendingCard = local.dialog?.open && !local.dialog.hasAttribute('aria-busy') &&
+    local.dialog.dataset.headline && Number(local.dialog.dataset.headline)
   local.observer?.disconnect()
   local.dialog?.close()
   const v = room.view
@@ -412,6 +440,7 @@ export function renderTable(root,room,send) {
   fan.scrollLeft = local.scroll
   fan.onscroll = () => { local.scroll=fan.scrollLeft }
   function modal(content,entries='') {
+    delete dialog.dataset.headline
     dialog.innerHTML = `<div class="ts-dialogInner">
         ${tag(icon('close'),'aria-label="关闭" data-dismiss autofocus','ts-dismiss')}
         ${content}
@@ -426,7 +455,8 @@ export function renderTable(root,room,send) {
     modal(detailsCountry(v,id),actions(o=>o.country===id))
   }
   function openCard(id) {
-    modal(detailsCard(id),actions(o=>Number(o.card)===id))
+    modal(detailsCard(id,v),actions(o=>Number(o.card)===id))
+    if (v.selectingHeadline && usable.has(id)) dialog.dataset.headline = String(id)
   }
   function openChoice(i) {
     const o = options[i]
@@ -468,4 +498,5 @@ export function renderTable(root,room,send) {
     if (d.commit!=null) commit(+d.commit)
   }
   wireMap(next,local,targets,openCountry)
+  if (v.selectingHeadline && usable.has(pendingCard)) openCard(pendingCard)
 }

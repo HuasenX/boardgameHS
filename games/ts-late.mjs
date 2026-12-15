@@ -72,7 +72,7 @@ export function event(s,e,h,choice) {
     case 85: { // Star Wars
       if (s.space[US] <= s.space[USSR]) return false
       if (choice === undefined) {
-        const options = s.discard.filter(n=>n!==6 && n!==85 && !cards[n].scoring).map(cardOption)
+        const options = s.discard.filter(n=>n!==6 && n!==85 && !cards[n].scoring && !(e.headline && n===32)).map(cardOption)
         if (options.length) return h.ask(US,'星球大战：从弃牌堆选择一张非计分牌，立即执行事件',options)
         h.log('弃牌堆中没有可执行的非计分牌')
         return

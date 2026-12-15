@@ -107,7 +107,7 @@ function olympics(s,e,h,choice) {
   ])
   if (choice === 'boycott') {
     h.defcon(s.defcon - 1)
-    if (s.defcon > 1) h.free(e.p,4)
+    if (s.defcon > 1) h.free(e.p,h.ops(e.p,20,4))
     return
   }
   let sponsor,guest
@@ -255,8 +255,8 @@ export function event(s,e,h,choice) {
       f[e.id] = true
       return
     case 26:
-      s.revealed[USSR] = true
-      h.free(US,1)
+      s.revealed[USSR] = [...s.hands[USSR]]
+      h.free(US,h.ops(US,26))
       return
     case 27:
       grantControl(s,h,US,'japan')

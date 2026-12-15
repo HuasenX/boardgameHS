@@ -21,7 +21,7 @@ function table() {
     log:message => log.push(message),
     roll() { assert.ok(rolls.length > 0); return rolls.shift() },
     rand:() => 0,
-    ops:(p,id) => cards[id].ops,
+    ops:(p,id,base) => base??cards[id].ops,
     mil(p,n) { s.mil[p] = Math.min(5,s.mil[p]+n) },
     vp(p,n) { s.vp += p ? n : -n },
     defcon(n) { s.defcon = n },
@@ -260,7 +260,7 @@ test('Nasser, de Gaulle, Vietnam, Space, CIA, temporary and persistent flags', (
   assert.deepEqual(s.inf.france,[1,0])
   assert.deepEqual(s.inf.vietnam,[2,0])
   assert.deepEqual(s.space,[0,1])
-  assert.deepEqual(s.revealed,[true,false])
+  assert.deepEqual(s.revealed,[s.hands[0],false])
   assert.deepEqual(queue,[['free',1,1]])
   for (const id of [9,17,25,35,106]) assert.equal(s.flags[id],true)
   play(31,[],1)
