@@ -5,3 +5,6 @@ dist
 .env*
 .sites-runtime
 *.sqlite*
+
+# User-supplied card photos are local deployment inputs.
+art/ts/

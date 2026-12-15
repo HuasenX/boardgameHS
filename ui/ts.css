@@ -1,0 +1,288 @@
+/* Twilight Struggle. The printed map has a fixed 2400 × 1280 coordinate space;
+   it is inspected through a separate resizable viewport on all devices. */
+.ts-wrap {
+  --ink: #f2f4f4;
+  --muted: #b0bcc8;
+  --edge: #364250;
+  --gold: #f6c468;
+  --panel: #18232f;
+  --gap: 10px;
+  --cards: clamp(130px, 19dvh, 175px);
+  display: grid;
+  width: 100%;
+  max-width: 1960px;
+  height: calc(100dvh - 72px);
+  min-height: 620px;
+  margin: auto;
+  grid-template: "track track" 72px "map side" minmax(0,1fr) "hand side" var(--cards) / minmax(0,1fr) clamp(284px,23.7vw,380px);
+  padding: var(--gap) clamp(12px,1.4vw,28px);
+  gap: var(--gap);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.42;
+  font-variant-numeric: tabular-nums;
+}
+.ts-wrap svg {display:block;flex:none}
+.ts-wrap button {touch-action:manipulation}
+.ts-wrap button:disabled {opacity:.48;cursor:default}
+.ts-wrap :focus-visible {outline:3px solid var(--gold)}
+.ts-wrap .ts-f0 {--party:#ae372c;--stamp:#ff9a86}
+.ts-wrap .ts-f1 {--party:#245c8a;--stamp:#8ec4fa}
+.ts-wrap .ts-fnull {--party:#4c5c53;--stamp:#f6ead0}
+.ts-track,.ts-board,.ts-sidebar {border:1px solid var(--edge);border-radius:10px;overflow:hidden;background:var(--panel);min-width:0}
+.ts-track {
+  grid-area:track;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:center;padding:0 clamp(16px,2vw,35px);
+  background:linear-gradient(90deg,#43252a 0%,#182331 34% 66%,#163452 100%);
+}
+.ts-player {min-width:0;font-size:.875rem}
+.ts-player > div {display:flex;gap:12px;align-items:center;margin-bottom:4px}
+.ts-player b {color:var(--stamp);white-space:nowrap;font-size:1rem}
+.ts-player strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:16em}
+.ts-player > span {color:#d6dbe2;letter-spacing:.02em}
+.ts-player.ts-f1 {text-align:right}
+.ts-player.ts-f1 > div {flex-direction:row-reverse}
+.ts-numbers {display:flex;text-align:center;font-size:.875rem;color:var(--muted)}
+.ts-numbers > span {display:grid;position:relative;min-width:120px;align-content:center;border-left:1px solid var(--edge)}
+.ts-numbers > span:last-child {border-right:1px solid var(--edge)}
+.ts-numbers b {font-size:1.0625rem;color:var(--ink);font-weight:650;white-space:nowrap}
+.ts-numbers .ts-vp {min-width:clamp(145px,15vw,245px)}
+.ts-vp > i {position:absolute;left:12%;right:12%;bottom:-5px;height:4px;border-radius:2px;background:linear-gradient(90deg,#e5715f 50%,#689ed5 50%)}
+.ts-vp > i::after {content:'';position:absolute;top:-3px;left:var(--vp);margin-left:-5px;background:#fff5dc;border:1px solid #141e2a;width:8px;height:8px;transform:rotate(45deg)}
+.ts-numbers .ts-def b {color:#97d7c6}
+.ts-numbers .ts-d3 b {color:var(--gold)}
+.ts-numbers :is(.ts-d2,.ts-d1) b {color:#ff8c7b}
+.ts-board {grid-area:map;position:relative;display:flex;flex-direction:column}
+.ts-areas,.ts-inspect,.ts-tools,.ts-handlabel > div {display:flex}
+.ts-areas {background:#14202d;border-bottom:1px solid var(--edge)}
+.ts-areas button,.ts-tools button,.ts-inspect button,.ts-handlabel button {
+  display:flex;justify-content:center;align-items:center;gap:6px;
+  font-size:.9rem;font-weight:550;color:#cad4de;min-height:39px;white-space:nowrap;
+}
+.ts-areas button {flex:1;border-bottom:2px solid transparent}
+.ts-areas button[aria-pressed=true] {color:var(--gold);border-bottom-color:currentColor}
+.ts-tools {position:absolute;left:11px;bottom:11px;box-shadow:0 2px 12px #192f3940;background:#0f1b27ed;border:1px solid #c9dbea3d;border-radius:8px;overflow:hidden}
+.ts-tools button {min-width:39px;padding:0 9px;color:white}
+.ts-tools button+button {border-left:1px solid var(--edge)}
+.ts-viewport {
+  flex:1;position:relative;overflow:clip;isolation:isolate;touch-action:none;
+  user-select:none;-webkit-user-select:none;cursor:grab;overscroll-behavior:contain;
+  background:repeating-linear-gradient(115deg,#ffffff03 0 1px,transparent 1px 5px),#223640;
+}
+.ts-viewport button {touch-action:none}
+.ts-viewport.ts-drag,.ts-viewport.ts-drag button {cursor:grabbing}
+.ts-paper {
+  position:absolute;left:0;top:0;width:2400px;height:1280px;transform-origin:top left;
+  background:radial-gradient(ellipse at 52% 43%,#a5c6c4 5%,#79a0a2 68%,#467178);
+  box-shadow:inset 0 0 0 9px #ece0c9,inset 0 0 0 12px #284446,inset 0 0 0 16px #d7cdb7,0 0 30px #0b161d6b;
+}
+.ts-print {
+  position:absolute;inset:0;background:url('./earth.svg') center/100% 100% no-repeat;
+  filter:invert(1) sepia(.45) saturate(.8) contrast(.88) brightness(1.16);
+}
+.ts-paper::after {
+  content:'';position:absolute;inset:0;pointer-events:none;opacity:.34;mix-blend-mode:multiply;
+  background:repeating-linear-gradient(12deg,transparent 0 3px,#623f251e 3px 4px),
+             repeating-linear-gradient(89deg,transparent 0 4px,#112a3730 4px 5px);
+}
+.ts-ocean {position:absolute;font:600 29px/1.2 serif;letter-spacing:.45em;color:#113538aa}
+.ts-mast {position:absolute;bottom:126px;left:120px;text-align:center;color:#1a3138;transform:rotate(-4deg);border-block:5px double;padding:10px 0}
+.ts-mast b {display:block;font:900 60px/1.35 serif;letter-spacing:.18em}
+.ts-mast span {font:700 20px/1 Georgia,serif;letter-spacing:.2em}
+.ts-routes {position:absolute;inset:0;width:100%;height:100%;stroke:#403c33;stroke-width:4;pointer-events:none}
+.ts-linked {stroke:#ffe081;stroke-width:10;filter:drop-shadow(0 0 2px #252115)}
+.ts-wrap .ts-country,.ts-super {
+  position:absolute;transform:translate(-50%,-50%);display:flex;align-items:stretch;
+  font-family:system-ui,"Microsoft YaHei",sans-serif;
+  border:2px solid #29271f;border-radius:5px;background:#f8edd4;
+  box-shadow:0 3px 0 #655d4e,0 5px 6px #3e2b2259;
+}
+.ts-super {font-size:25px;color:#fff7e0;background:var(--party);padding:9px 18px;letter-spacing:2px;font-weight:750;outline:2px solid #fff1ce;outline-offset:-6px}
+.ts-wrap .ts-country {width:110px;height:64px;flex-direction:column;color:#27241c;line-height:1}
+.ts-wrap .ts-legal {border-color:#352400;outline:5px solid #ffce3d;outline-offset:1px;box-shadow:0 0 0 8px #735728,0 6px 10px #1e10095e;z-index:1}
+.ts-label {display:flex;align-items:center;min-height:27px;border-bottom:2px solid var(--country)}
+.ts-label b {flex:1;white-space:nowrap;font-size:var(--letters);font-weight:750}
+.ts-label i {display:grid;place-content:center;width:24px;color:#fef2d6;background:var(--country);align-self:stretch;font-size:20px;font-weight:800;font-style:normal}
+.ts-bg .ts-label {background:var(--country);color:white}
+.ts-bg .ts-label i {background:#e3b962;color:#241f17}
+.ts-chips {display:flex;justify-content:space-around;flex:1;align-items:center}
+.ts-chips > span {color:var(--party);font-size:23px;line-height:26px;min-width:45px;font-weight:800;border-radius:2px;background:#e9dfcb}
+.ts-chips > span.ts-hold {background:var(--party);color:white}
+.ts-tiny .ts-country {opacity:.87}
+.ts-tiny .ts-country.ts-legal {opacity:1}
+.ts-tiny .ts-label b {overflow:hidden}
+.ts-tiny .ts-chips span {font-size:27px}
+.ts-sidebar {grid-area:side;display:flex;flex-direction:column;min-height:0}
+.ts-prompt {padding:16px;max-height:68%;overflow-y:auto;border-bottom:1px solid var(--edge);scrollbar-width:thin;scrollbar-color:#647380 transparent}
+.ts-now {display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.ts-now b {color:var(--gold);font-size:1.07rem}
+.ts-current {color:#ffdf9d;text-decoration:underline;text-underline-offset:4px}
+.ts-prompt p {line-height:1.65;font-size:.97rem}
+.ts-prompt.ts-complete {background:linear-gradient(125deg,#483521,#2c2c2a)}
+.ts-inspect {border-bottom:1px solid var(--edge);background:#14202d}
+.ts-inspect button {flex:1;font-size:.88rem;min-height:43px}
+.ts-inspect button+button {border-left:1px solid var(--edge)}
+.ts-logs {list-style:none;overflow:auto;padding:0 14px;margin:0;font-size:.875rem;line-height:1.65;scrollbar-width:thin;scrollbar-color:#647380 transparent;color:var(--muted)}
+.ts-logs li {display:flex;gap:9px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--edge)}
+.ts-logs li:first-child {color:var(--ink)}
+.ts-logs small {font-size:.8rem;opacity:.85}
+.ts-opts,.ts-tags,.ts-candidates {display:flex;align-items:stretch;flex-wrap:wrap;gap:7px}
+.ts-opts,.ts-candidates,.ts-special {margin-top:12px}
+.ts-special {border-top:1px solid var(--edge);padding-top:8px}
+.ts-special > span {display:block;color:var(--muted);font-size:.875rem;margin-bottom:4px}
+.ts-candidates button,.ts-tags button {
+  border:1px solid #4c6075;border-radius:6px;background:#243345;
+  color:var(--stamp,#f1f6fc);min-height:36px;
+  font-size:.9rem;font-weight:550;padding:4px 9px;
+}
+.ts-candidates button {flex:1 1 auto}
+.ts-targets button {color:#ffdda2;background:#3f3429;border-color:#846337}
+.ts-opts .ts-option {width:100%;min-height:40px;background:#f6c468;color:#221a0d;border-radius:7px;font-weight:650;padding:8px 12px;font-size:.96rem}
+.ts-hand {grid-area:hand;display:flex;align-items:stretch;min-width:0;gap:8px}
+.ts-fan {display:flex;align-items:stretch;gap:8px;flex:1;min-width:0;overflow:auto hidden;padding:5px 3px 6px;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#647380 transparent}
+.ts-handlabel {display:flex;flex-direction:column;align-items:center;justify-content:center;color:#dbe2e9}
+.ts-handlabel > span {color:var(--muted);font-size:.875rem;margin:2px 0 10px}
+.ts-handlabel button {background:#1b2635;border:1px solid var(--edge);min-width:31px;min-height:36px}
+.ts-handlabel button:first-child {border-radius:6px 0 0 6px}
+.ts-handlabel button:last-child {border-radius:0 6px 6px 0}
+.ts-none {align-self:center;font-size:.92rem;color:var(--muted)}
+.ts-card {
+  display:flex;flex-direction:column;flex:1 0 103px;
+  max-width:135px;scroll-snap-align:start;
+  color:#231e17;background:linear-gradient(132deg,#f9efd5,#decea7);
+  border:2px solid #d4c4a5;border-radius:6px;padding:4px;position:relative;
+  box-shadow:0 4px 8px #03091280;overflow:hidden;
+}
+.ts-card.ts-playable {outline:2px solid #fac14e;outline-offset:1px}
+.ts-edge {display:flex;align-items:center;gap:5px}
+.ts-card .ts-edge {font-size:.78rem;white-space:nowrap;line-height:1;font-weight:700;color:var(--party);margin-bottom:3px}
+.ts-ops {display:grid;place-items:center;flex:none;width:22px;height:22px;background:var(--party);color:white;font-size:.92rem;font-weight:800;border-radius:50%}
+.ts-picture {
+  position:relative;isolation:isolate;overflow:hidden;background:
+    url('./earth.svg') center center/cover no-repeat,repeating-linear-gradient(25deg,#0002 0 2px,#fff1 2px 4px),var(--party);
+}
+.ts-picture img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ts-card .ts-picture {width:100%;flex:1;border:1px solid #645b47}
+.ts-card > b {width:100%;margin-top:3px;font:700 .875rem/1.22 "Songti SC","SimSun",serif;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.ts-wrap .ts-modal {width:min(470px,94vw);max-height:91dvh;border-radius:12px;padding:0;background:#f6efde;color:#28271f;scrollbar-width:thin}
+.ts-dialogInner {position:relative;padding:24px}
+.ts-modal .ts-dismiss {display:grid;place-content:center;position:absolute;z-index:1;top:11px;right:11px;width:37px;height:37px;border-radius:50%;background:#e4dac2}
+.ts-modal h2 {font-size:1.3rem;margin-right:32px}
+.ts-modal h3,.ts-modal summary {font-size:1rem;margin:20px 0 8px;font-weight:700;cursor:pointer}
+.ts-modal p {line-height:1.65;margin:14px 0 0}
+.ts-modal .ts-query {font-weight:600;color:#454336;border-top:1px solid #d1c8af;padding-top:12px}
+.ts-modal .ts-tags button {background:#ede5d2;color:var(--party);border-color:#cfc3a6}
+.ts-modal .ts-option {background:#203f4b;color:#fbf8ed;min-height:44px}
+.ts-modal .ts-logs {margin-top:12px;color:#464338;padding:0}
+.ts-modal .ts-logs li {border-color:#d5cdb7}
+.ts-modal .ts-logs li:first-child {color:#1d313b;font-weight:700}
+.ts-modal .ts-error {color:#972e27}
+.ts-modal[aria-busy] {cursor:progress}
+.ts-standing {display:flex;gap:10px;margin-top:12px}
+.ts-standing span {flex:1;border:1px solid currentColor;color:var(--party);font-weight:700;border-radius:5px;text-align:center;padding:9px}
+.ts-detailcard .ts-edge {margin-right:32px;font:700 1.4rem/1.3 "Songti SC","SimSun",serif;gap:9px}
+.ts-detailcard .ts-ops {height:34px;width:34px;font:750 1.25rem system-ui}
+.ts-detailcard > span {font:600 .86rem/1.45 Georgia,serif;color:#605745;display:block;margin:8px 30px 10px 0}
+.ts-detailcard .ts-picture {height:clamp(86px,22dvh,215px);border:1px solid #716547;margin-bottom:10px}
+.ts-detailcard .ts-picture img {object-fit:contain;background:#1e2425}
+.ts-detailcard strong {color:var(--party)}
+.ts-detailcard p {font-size:1.03rem;white-space:pre-line;margin-top:8px}
+.ts-detailcard small {display:block;margin-top:8px;color:#73634a}
+.ts-progress {width:100%;border-collapse:collapse;text-align:center;font-size:.88rem;margin-top:14px}
+.ts-progress td,.ts-progress th {padding:7px 0;border-bottom:1px solid #d5cdb7}
+@media (hover:hover) {
+  .ts-areas button:hover,.ts-tools button:hover,.ts-inspect button:hover,.ts-handlabel button:hover {background:#2a3e51;color:#fff}
+  .ts-wrap .ts-country:hover {z-index:2;outline:5px solid white;box-shadow:0 5px 16px #172436b8}
+  .ts-card:hover {transform:translateY(-3px);filter:brightness(1.06)}
+  .ts-modal .ts-option:hover,.ts-prompt button:hover,.ts-modal .ts-tags button:hover,.ts-modal .ts-dismiss:hover {filter:brightness(1.18)}
+}
+@media (max-width:1100px) {
+  .ts-wrap {--gap:8px;padding-inline:9px}
+  .ts-numbers > span {min-width:100px}
+  .ts-prompt {padding:13px}
+  .ts-card {flex-basis:100px}
+  .ts-fan {gap:7px}
+}
+@media (max-width:940px) {
+  .ts-wrap {
+    grid-template:"track" 66px "map" minmax(290px,1fr) "side" 145px "hand" var(--cards) / minmax(0,1fr);
+    min-height:calc(555px + var(--cards));
+  }
+  .ts-player > div {gap:6px}
+  .ts-numbers > span {min-width:86px;font-size:.8rem}
+  .ts-numbers .ts-vp {min-width:108px}
+  .ts-sidebar {display:grid;grid-template-columns:minmax(0,1fr) 145px;grid-template-rows:minmax(0,1fr)}
+  .ts-prompt {max-height:none;padding:10px 12px;border:0}
+  .ts-now {margin:0 12px 4px 0;display:inline-flex;vertical-align:baseline}
+  .ts-now b {font-size:1rem}
+  .ts-prompt p {display:inline;font-size:.93rem}
+  .ts-prompt .ts-opts,.ts-prompt .ts-candidates {margin-top:6px}
+  .ts-prompt .ts-option {width:auto;flex-grow:1}
+  .ts-inspect {flex-direction:column;border-left:1px solid var(--edge)}
+  .ts-inspect button+button {border-top:1px solid var(--edge);border-left:0}
+  .ts-sidebar .ts-logs {display:none}
+  .ts-card {max-width:125px}
+}
+@media (max-width:720px) {
+  .ts-wrap {
+    --cards:125px;--gap:7px;min-height:675px;height:calc(100dvh - 64px);padding:7px;
+    grid-template-rows:84px minmax(240px,1fr) 164px var(--cards);
+  }
+  .ts-track {padding:0 8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:51px 31px}
+  .ts-player {font-size:.8rem}
+  .ts-player b {font-size:.91rem}
+  .ts-player > div {margin-bottom:0}
+  .ts-player > span {letter-spacing:0}
+  .ts-numbers {grid-area:2 / 1 / 3 / 3;align-self:stretch;border-top:1px solid var(--edge);align-items:center}
+  .ts-numbers > span,.ts-numbers .ts-vp {
+    display:flex;flex:auto;align-items:center;gap:4px;justify-content:center;
+    min-width:0;font-size:.78rem;white-space:nowrap;
+  }
+  .ts-numbers > span:first-child {border:0}
+  .ts-numbers > span:last-child {border-right:0}
+  .ts-numbers b {font-size:.83rem}
+  .ts-vp > i {bottom:-4px;height:2px}
+  .ts-vp > i::after {width:5px;height:5px;top:-2px;margin-left:-3px}
+  .ts-sidebar {display:flex}
+  .ts-inspect {flex-direction:row;border:0;border-top:1px solid var(--edge)}
+  .ts-inspect button {min-height:36px}
+  .ts-inspect button+button {border:0;border-left:1px solid var(--edge)}
+  .ts-prompt {flex:auto;padding:8px 10px}
+  .ts-prompt .ts-opts,.ts-prompt .ts-candidates {gap:5px}
+  .ts-prompt .ts-option,.ts-candidates button {font-size:.875rem;min-height:36px;padding:5px 7px}
+  .ts-areas button {min-height:36px;font-size:.875rem}
+  .ts-areas svg {display:none}
+  .ts-tools {left:6px;bottom:7px}
+  .ts-tools button {min-height:36px}
+  .ts-hand {gap:4px}
+  .ts-handlabel {font-size:.875rem;padding-left:2px}
+  .ts-handlabel > span {margin-bottom:6px}
+  .ts-handlabel > div {flex-direction:column}
+  .ts-handlabel button {min-height:30px}
+  .ts-handlabel button:first-child {border-radius:6px 6px 0 0}
+  .ts-handlabel button:last-child {border-radius:0 0 6px 6px}
+  .ts-fan {gap:8px}
+  .ts-card {flex-basis:96px;max-width:112px;padding:3px}
+  .ts-card .ts-edge {font-size:.75rem;gap:4px}
+  .ts-dialogInner {padding:20px}
+  .ts-detailcard .ts-picture {height:18dvh}
+}
+@media (max-width:380px) {
+  .ts-wrap {padding-inline:4px}
+  .ts-track {padding:0 5px}
+  .ts-numbers > span,.ts-numbers .ts-vp {font-size:.75rem}
+  .ts-areas button {font-size:.8125rem}
+  .ts-handlabel > div {display:none}
+}
+@media (orientation:landscape) and (max-height:550px) {
+  .ts-wrap {
+    grid-template: "track track" 64px "map side" minmax(260px,1fr) "hand side" 120px / minmax(0,1fr) 235px;
+    min-height:480px;
+  }
+  .ts-sidebar {display:flex}
+  .ts-inspect {border:0;border-top:1px solid var(--edge)}
+  .ts-inspect button {flex:auto;padding:8px 0}
+  .ts-prompt {flex:auto}
+  .ts-areas svg {display:none}
+  .ts-areas button {min-height:34px;font-size:.8rem}
+}

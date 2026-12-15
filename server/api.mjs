@@ -149,11 +149,11 @@ async function authenticate(db, request, body, register) {
   return json({user:user.name}, 200, cookie(request,token))
 }
 
-const playerSeat = (row,id) => row.host_id === id ? 0 : row.guest_id === id && id != null ? 1 : null
+const playerSeat = (row,id) => row.host_id === id ? row.host_seat : row.guest_id === id && id != null ? 1-row.host_seat : null
 // Expiry is a deadline, independent of traffic and server timers. Finished games stay finished.
 const statusOf = row => row.status !== 'finished' && row.expires_at <= Date.now() ? 'expired' : row.status
 
-const selectRooms = full => `SELECT r.id,r.game,r.host_id,r.guest_id,r.ai,r.private,
+const selectRooms = full => `SELECT r.id,r.game,r.host_seat,r.optional_cards,r.host_id,r.guest_id,r.ai,r.private,
   r.created_at,r.expires_at,r.status,r.version,r.revision,r.result,h.name AS host,g.name AS guest
   ${full ? ',r.state' : ''}
   FROM rooms r JOIN users h ON h.id=r.host_id LEFT JOIN users g ON g.id=r.guest_id`
@@ -162,7 +162,8 @@ function present(row, userId, full = false) {
   const seat = playerSeat(row, userId)
   const data = {
     id:row.id, game:row.game, seat, status:statusOf(row),
-    players:[row.host, row.ai ? '策略 AI' : row.guest],
+    players:row.host_seat ? [row.ai ? '策略 AI' : row.guest,row.host] : [row.host, row.ai ? '策略 AI' : row.guest],
+    hostSeat:row.host_seat,optional:!!row.optional_cards,
     ai:!!row.ai, private:!!row.private, version:row.version,
     createdAt:row.created_at, expiresAt:row.expires_at, result:JSON.parse(row.result)
   }
@@ -171,7 +172,7 @@ function present(row, userId, full = false) {
     const game = games[row.game]
     const state = JSON.parse(row.state)
     data.view = state == null ? null : game.view(state, seat)
-    data.logs = state == null ? [] : game.logs(state)
+    data.logs = state == null ? [] : game.logs(state,seat)
   }
   return data
 }
@@ -210,13 +211,13 @@ function roomCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   return Array.from(crypto.getRandomValues(new Uint8Array(6)),byte => alphabet[byte & 31]).join('')
 }
-function playBot(game, state) {
+function playBot(game, state, seat) {
   // Some games force a pass and leave the AI on move.
   for (let i = 0; i < 64; i++) {
     if (game.result(state)) return state
-    const action = game.bot(state,1)
+    const action = game.bot(state,seat)
     if (action == null) return state
-    state = game.play(state,1,action)
+    state = game.play(state,seat,action)
   }
   throw new Error('AI exceeded the action limit')
 }
@@ -225,18 +226,21 @@ async function createRoom(db,user,body) {
   requireThat(typeof body.game === 'string' && Object.hasOwn(games, body.game), 400, '未找到游戏')
   const game = games[body.game]
   const {ai=false, private:hidden=false} = body
+  const hostSeat=body.game==='twilight' ? body.hostSeat??0 : 0
+  const optional=body.game==='twilight' ? body.optional??true : false
+  requireThat([0,1].includes(hostSeat)&&typeof optional==='boolean',400,'游戏设置无效')
   requireThat(typeof ai === 'boolean' && typeof hidden === 'boolean', 400, '房间选项错误')
   requireThat(!ai || typeof game.bot === 'function', 400, '这款游戏暂不支持 AI')
   await throttle(db, 'create', String(user.id), 20, 60_000)
   const now = Date.now()
-  const state = ai ? JSON.stringify(playBot(game,game.create())) : null
+  const state = ai ? JSON.stringify(playBot(game,game.create({optional}),1-hostSeat)) : null
   for (let retry=0; retry<4; retry++) {
     const id = roomCode(), revision = secret(16)
     const insert = sql(db, `INSERT INTO rooms
-      (id,game,host_id,ai,private,created_at,expires_at,status,version,revision,state)
-      VALUES(?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(id) DO NOTHING`,
+      (id,game,host_id,ai,private,created_at,expires_at,status,version,revision,state,host_seat,optional_cards)
+      VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
       id, body.game, user.id, +ai, +(ai || hidden), now, now+ROOM_LIFETIME,
-      ai ? 'playing' : 'waiting', revision, state)
+      ai ? 'playing' : 'waiting', revision, state, hostSeat,+optional)
     if (await commit(db, insert, id, revision, user.id, {type:'create'}))
       return roomResponse(db,id,user)
   }
@@ -251,7 +255,7 @@ async function join(db, id, user) {
   const revision = secret(16)
   const update = sql(db, `UPDATE rooms SET guest_id=?,status='playing',state=?,
     version=version+1,revision=? WHERE id=? AND status='waiting' AND expires_at>? AND revision=?`,
-    user.id, JSON.stringify(games[row.game].create()), revision, id, Date.now(), row.revision)
+    user.id, JSON.stringify(games[row.game].create({optional:!!row.optional_cards})), revision, id, Date.now(), row.revision)
   if (!await commit(db,update,id,revision,user.id,{type:'join'})) {
     const current = await loadRoom(db,id)
     requireThat(playerSeat(current,user.id) !== null,409,'房间已满或已关闭')
@@ -282,7 +286,7 @@ async function play(db, id, user, action) {
       throw new RequestError(409, error.message || '请检查操作后再试')
     }
     // Plan at the start of the round, before the human has submitted anything.
-    if (row.ai) next = playBot(game,next)
+    if (row.ai) next = playBot(game,next,1-row.host_seat)
     const result = game.result(next)
     const revision = secret(16)
     const update = sql(db, `UPDATE rooms SET state=?,result=?,status=?,version=version+1,revision=?

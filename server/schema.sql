@@ -25,6 +25,8 @@ CREATE TABLE rooms (
   id TEXT PRIMARY KEY,
   game TEXT NOT NULL,
   host_id INTEGER NOT NULL REFERENCES users(id),
+  host_seat INTEGER NOT NULL DEFAULT 0,
+  optional_cards INTEGER NOT NULL DEFAULT 0,
   guest_id INTEGER REFERENCES users(id),
   ai INTEGER NOT NULL,
   private INTEGER NOT NULL,

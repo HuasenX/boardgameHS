@@ -1,13 +1,15 @@
 import { games } from '../games/index.mjs'
+import * as twilight from './ts.js'
 import * as poles from './table.js'
 import * as classic from './classic.js'
 
 const catalogue = {
+  twilight:{title:'冷战热斗',type:'策略',time:'120–180',level:'困难',line:'执掌美国或苏联，在十个回合的历史事件与全球博弈中争夺影响力。',cover:'space',poster:'poles',ui:twilight},
   poles: {title:'两极之间',type:'策略',time:'10–15',level:'中等',line:'回到冷战年代，在六大洲秘密部署影响力，争夺世界格局的主导权。',cover:'space',ui:poles},
   gomoku:{title:'五子棋',type:'棋类',time:'5–10',level:'简单',line:'方寸棋盘，黑白交锋。抢先连成五子，在攻守转换间赢下棋局。',ui:classic},
   reversi:{title:'黑白棋',type:'棋类',time:'10–20',level:'中等',line:'夹击对手，翻转棋子。巧妙占领四角，让最后一步也能改变全局。',ui:classic}
 }
-const ids=Object.keys(catalogue)
+const ids=Object.keys(catalogue).filter(k=>k!=='poles')
 const paths={
   home:'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z',
   rooms:'M9 13a4 4 0 1 0 0-8 4 4 0 1 0 0 8ZM2 21v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 5a4 4 0 0 1 0 8M18 15a5 5 0 0 1 4 5v1',
@@ -60,7 +62,7 @@ function header(){
 }
 function featured(){
   const k=ids[data.index],g=catalogue[k]
-  $('#hero').innerHTML=`<img class="poster" src="/art/${k}.webp" alt=""><div class="wash"></div>
+  $('#hero').innerHTML=`<img class="poster" src="/art/${g.poster||k}.webp" alt=""><div class="wash"></div>
     <div class="heroContent"><div class="label">${icon('star',15,true)}精选游戏</div>
     <h1>${g.title}</h1>${meta(g)}<p>${g.line}</p>
     <div class="actions">${button('create:'+k,icon('plus',21)+'创建房间','primary')+button('ai:'+k,icon('bot',21)+'人机对战','outline')}</div></div>
@@ -145,13 +147,19 @@ function details(k,onlyRules=false){
   const rules=games[k].rules.split('\n').map(p=>`<p>${esc(p).replace(/^(.+?)｜/,'<strong>$1</strong>　')}</p>`).join('')
   modal(g.title+(onlyRules?' · 规则':''),`${onlyRules?'':cover(k)+meta(g)}<div class="rules">${rules}</div>${onlyRules?'':`<div class="actions">${button('create:'+k,icon('plus')+'创建房间','primary')+button('ai:'+k,icon('bot')+'人机对战','outline')}</div>`}`)
 }
+const settings=()=>`<div id="tsSettings"><label>我的阵营<select name="hostSeat"><option value="0">苏联 · 红方</option><option value="1">美国 · 蓝方</option></select></label>
+    <label>牌组<select name="deck"><option value="full">豪华版 · 含 7 张可选牌（110 张）</option><option value="base">标准牌组（103 张）</option></select></label></div>`
+const variants=f=>({hostSeat:Number(f.hostSeat||0),optional:f.deck==='full'})
 function create(k){
   form('创建房间',`<label>游戏<select name="game">${ids.map(id=>`<option value="${id}" ${k===id?'selected':''}>${catalogue[id].title}</option>`).join('')}</select></label>
-    <fieldset><legend>谁可以加入？</legend>
+    ${settings()}<fieldset><legend>谁可以加入？</legend>
       <label><input type="radio" name="privacy" value="yes" checked>${icon('lock')}仅限房间号或邀请链接</label>
       <label><input type="radio" name="privacy" value="no">${icon('globe')}在公开房间中显示</label>
     </fieldset><p class="hint">两人到齐后自动开始。未结束的房间将在创建 48 小时后关闭。</p>`,
-    '创建房间',async f=>start({game:f.game,ai:false,private:f.privacy==='yes'}))
+    '创建房间',async f=>start({game:f.game,ai:false,private:f.privacy==='yes',...variants(f)}))
+  const select=dlg.querySelector('[name=game]')
+  select.onchange=()=>{$('#tsSettings').hidden=select.value!=='twilight'}
+  select.onchange()
 }
 async function start(settings){
   if(loading)return
@@ -181,13 +189,13 @@ function roomItem(r){
   const end=r.result
   const title=end?end.winner===null?'平局':r.seat===end.winner?'胜利':'落败':statuses[r.status]
   return `<div class="entry">${cover(r.game)}<div><b>${g.title} <span class="tag ${r.status}">${title}</span></b>
-    <p>${esc(r.players[0])} ${r.players[1]?' · '+esc(r.players[1]):' · 等待对手'}</p>
-    <p>#${r.id} ${['playing','waiting'].includes(r.status)?' · '+expires(r)+' 截止':''}</p>
+    <p>${esc(r.players[r.hostSeat])} ${r.players[1-r.hostSeat]?' · '+esc(r.players[1-r.hostSeat]):' · 等待对手'}</p>
+    <p>#${r.id} ${r.game==='twilight'?(r.optional?' · 110 张':' · 103 张')+' · '+((r.seat??(1-r.hostSeat))?'美国':'苏联'):''} ${['playing','waiting'].includes(r.status)?' · '+expires(r)+' 截止':''}</p>
   </div>${button('open:'+r.id,r.seat===null?'加入房间':r.status==='playing'?'继续游戏':r.status==='waiting'?'进入房间':'查看记录',r.seat===null||r.status==='playing'?'primary':'outline')}</div>`
 }
 function listPage(){
   const mine=data.page==='mine'
-  main.innerHTML=`<div class="wrap page"><div class="sectionBar"><h2>${mine?'我的对局':'公开房间'}</h2>${button('create:poles',icon('plus')+'创建房间','primary')}</div>
+  main.innerHTML=`<div class="wrap page"><div class="sectionBar"><h2>${mine?'我的对局':'公开房间'}</h2>${button('create:twilight',icon('plus')+'创建房间','primary')}</div>
     <div id="rooms"></div></div>`
 }
 async function list(seq){
@@ -212,7 +220,7 @@ function showRoom(room){
   if(waiting){
     header()
     const closed=room.status==='expired'
-    main.innerHTML=`<div class="wrap waiting">${cover(k)}<h2>${g.title} · ${closed?'房间已关闭':'等待对手加入'}</h2>
+    main.innerHTML=`<div class="wrap waiting">${cover(k)}<h2>${g.title} · ${closed?'房间已关闭':'等待对手加入'}</h2>${k==='twilight'?`<p>你执${room.seat?'美国（蓝）':'苏联（红）'} · ${room.optional?'110':'103'} 张牌</p>`:''}
     ${closed?button('home','返回大厅','primary'):`<p>${room.private?'将房间号或邀请链接发给好友':'已在公开房间显示，也可直接邀请好友'}</p><div class="roomCode">${room.id}${button('code',icon('copy',21),'subtle','aria-label="复制房间号"')}</div>
     <div class="actions">${button('invite',icon('copy')+'复制邀请链接','primary')+button('rules:'+k,icon('book')+'游戏规则','outline')}</div>
     <p class="hint">对手加入后自动开始，可从“我的对局”返回。<br>房间将于 ${expires(room)} 关闭。</p>${button('cancel','解散房间','link')}`}</div>`
@@ -271,6 +279,7 @@ function route(){
   $('#connection').hidden=true
   data.room=null;data.listing=null
   poles.disposeTable?.()
+  twilight.disposeTable?.()
   const hash=location.hash.slice(1)
   data.page=/^room\/[A-Z0-9]{6}$/.test(hash)?'room':['mine','rooms'].includes(hash)?hash:'home'
   document.title='同桌 · 线上桌游馆'
@@ -288,7 +297,7 @@ async function act(action,k){
     case 'home':location.hash='home';break
     case 'account':modal('我的账号',`<p>${esc(data.user)}</p>${button('logout','退出登录','outline wide')}`);break
     case 'logout':await api('logout',{});data.user=null;dlg.close();location.hash='home';route();break
-    case 'about':modal('关于同桌','<div class="rules"><p>同桌是免费的开源双人桌游平台。选择游戏即可邀请朋友或挑战 AI。账号和对局保存在服务器，收藏仅保存在本设备。</p><p>房间从创建时起保留 48 小时，未完成的游戏到期自动关闭。已结束的游戏可在“我的对局”中查看记录。</p><p><a class="link" href="https://github.com/HuasenX/boardgameHS" target="_blank" rel="noopener noreferrer">查看开源代码</a> · MIT 许可。地图数据来自 Natural Earth，标题字体为 Noto Serif CJK。插画为原创生成作品。</p></div>');break
+    case 'about':modal('关于同桌','<div class="rules"><p>同桌是免费的开源双人桌游平台。选择游戏即可邀请朋友或挑战 AI。账号和对局保存在服务器，收藏仅保存在本设备。</p><p>房间从创建时起保留 48 小时，未完成的游戏到期自动关闭。已结束的游戏可在“我的对局”中查看记录。</p><p><a class="link" href="https://github.com/HuasenX/boardgameHS" target="_blank" rel="noopener noreferrer">查看开源代码</a> · MIT 许可。地图数据来自 Natural Earth，标题字体为 Noto Serif CJK。大厅插画为生成作品。《冷战热斗》原作设计为 Ananda Gupta 与 Jason Matthews，卡图取自用户提供的 1960 风格卡表。本站为非官方学习项目，中文说明根据所提供的英文资料译写。</p></div>');break
     case 'close':dlg.close();break
     case 'login':case 'register':auth(action);break
     case 'switch':auth(k,afterLogin);break
@@ -301,7 +310,7 @@ async function act(action,k){
       localStorage.setItem('favorites:'+data.user,JSON.stringify([...a]));cards();break
     }
     case 'create':withUser(()=>create(k));break
-    case 'ai':await withUser(()=>start({game:k,ai:true}));break
+    case 'ai':await withUser(()=>k==='twilight'?form('冷战热斗 · 人机对战',settings(),'开始游戏',f=>start({game:k,ai:true,...variants(f)})):start({game:k,ai:true}));break
     case 'join':join();break
     case 'accept':case 'open':await withUser(async()=>{
       const {room}=await api('rooms/'+k+'/join',{})

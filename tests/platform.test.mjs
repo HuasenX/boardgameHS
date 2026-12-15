@@ -82,13 +82,50 @@ test('三款 AI 对局均能通过 HTTP 接口结束',async()=>{
   for(const game of Object.keys(games)){
     let {room}=await user('rooms',{game,ai:true})
     let count=0
-    while(room.status==='playing' && count++<225){
+    while(room.status==='playing' && count++<1200){
       const {round,ply,legal}=room.view
-      const action=game==='poles'?{round,plan:[2,2,1,1,1,0]}:{ply,index:legal[0]}
+      const action=game==='twilight'?games.twilight.bot(JSON.parse(db.db.prepare('SELECT state FROM rooms WHERE id=?').get(room.id).state),0):game==='poles'?{round,plan:[2,2,1,1,1,0]}:{ply,index:legal[0]}
       room=(await user('rooms/'+room.id+'/play',{action})).room
     }
     assert.equal(room.status,'finished')
     assert.ok(room.result.reason)
   }
+  db.db.close()
+})
+
+test('冷战热斗：房主执美国、开局续局、并发头条和访问隔离',async()=>{
+  const db=openDatabase(':memory:')
+  const [us,ussr,visitor]=[1,2,3].map(()=>client(()=>db))
+  const login=name=>({name,password:'a-good-demo-password'})
+  await us('register',login('东海'))
+  await ussr('register',login('西山'))
+  await visitor('register',login('北辰'))
+  await us('rooms',{game:'twilight',hostSeat:5},400)
+  const r=(await us('rooms',{game:'twilight',private:true,optional:false,hostSeat:1})).room
+  assert.equal(r.seat,1)
+  const url='rooms/'+r.id
+  const joined=(await ussr(url+'/join',{})).room
+  assert.deepEqual(joined.players,['西山','东海'])
+  assert.equal(joined.view.deckCount,19)
+  await visitor(url,undefined,403)
+  await visitor(url+'/play',{action:{serial:0,value:'poland'}},403)
+  await us(url+'/play',{action:{serial:0,value:'poland'}},409)
+  const step=async (client,serial,value)=>client(url+'/play',{action:{serial,value}})
+  for(let i=0;i<13;i++)await step(i<6?ussr:us,i,i<6?'poland':'westgermany')
+  const red=(await ussr(url)).room.view
+  const blue=(await us(url)).room.view
+  assert.ok(red.hand.every(id=>!blue.hand.includes(id)))
+  assert.equal(blue.enemyHand,null)
+  assert.equal(red.enemyHand,null)
+  await us('logout',{})
+  await us('login',login('东海'))
+  assert.deepEqual((await us(url)).room.view,blue)
+  const first=red.options[0].value,second=blue.options[0].value
+  await Promise.all([step(ussr,red.serial,first),step(us,blue.serial,second)])
+  const next=(await ussr(url)).room
+  assert.equal(next.version,17)
+  assert.deepEqual(next.view.headlines,[first,second])
+  assert.equal((await us(url)).room.version,next.version)
+  assert.equal(db.db.prepare('SELECT COUNT(*) AS n FROM room_events WHERE room_id=?').get(r.id).n,17)
   db.db.close()
 })
