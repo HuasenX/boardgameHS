@@ -232,3 +232,48 @@ test('牌面行动点预览只返回本方的牌，叠加修正不改变头条�
   delete s.flags[51]
   assert.deepEqual(view(s,0).handOps,{6:3,7:2,26:1})
 })
+
+function lastAction(){
+  let s=headline(8,18,[7],[20])
+  s.turn=10
+  s.queue[2]={type:'round',p:1,ar:7}
+  s=act(act(s,0,'ops:7'),0,'stop')
+  s=act(s,1,'ops:20')
+  for(const id in s.inf)s.inf[id]=[0,0]
+  s.mil=[5,5]
+  s.china=1
+  s.chinaUp=false
+  return s
+}
+test('10.3.2 最终计分中途达到 20 VP 仍须计完六区，中国牌另计，东南亚不重复计分',()=>{
+  let s=lastAction()
+  s.vp=19
+  s.inf.uk=[0,5]
+  s.inf.france=[0,3]
+  for(const id of ['pakistan','india','thailand','japan','northkorea','southkorea',
+    'libya','egypt','israel','iraq','iran','saudiarabia','mexico','cuba','panama'])s.inf[id]=[5,0]
+  s.flags[73]=true
+  s=act(s,1,'stop')
+  // First Europe would take the US to 27. Then Asia (including Japan),
+  // the Middle East and Central America reverse the lead.
+  assert.equal(s.vp,19+8-16-13-10+1)
+  assert.equal(s.result.winner,0)
+  assert.match(s.result.reason,/最终计分/)
+})
+test('最终计分时欧洲控制权优先，即使另一方领先 19 VP',()=>{
+  let s=lastAction()
+  s.vp=19
+  for(const id of ['italy','france','eastgermany','westgermany','poland'])s.inf[id]=[5,0]
+  s=act(s,1,'stop')
+  assert.equal(s.result.winner,0)
+  assert.match(s.result.reason,/控制欧洲/)
+})
+test('终局计分前先结算双方军事行动差额，可以在进入区域计分前获胜',()=>{
+  let s=lastAction()
+  s.vp=19
+  s.mil=[2,3]
+  s=act(s,1,'stop')
+  assert.equal(s.vp,20)
+  assert.equal(s.result.winner,1)
+  assert.match(s.result.reason,/20 VP/)
+})
