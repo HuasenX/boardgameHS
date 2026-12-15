@@ -1,0 +1,13 @@
+{
+  "name": "tongzhuo",
+  "main": "dist/server/index.js",
+  "compatibility_date": "2025-10-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tongzhuo",
+      "database_id": "REPLACE_WITH_YOUR_DATABASE_ID",
+      "migrations_dir": "drizzle"
+    }
+  ]
+}

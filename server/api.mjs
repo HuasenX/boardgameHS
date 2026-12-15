@@ -1,0 +1,337 @@
+import { games } from '../games/index.mjs'
+
+const HOUR = 3_600_000
+const ROOM_LIFETIME = 48 * HOUR
+const SESSION_LIFETIME = 30 * 24 * HOUR
+const ITERATIONS = 100_000 // Web Crypto PBKDF2 maximum on Workers
+const encoder = new TextEncoder()
+const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+const secret = (length = 32) => hex(crypto.getRandomValues(new Uint8Array(length)))
+const digest = async text => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text))))
+const sql = (db, query, ...params) => db.prepare(query).bind(...params)
+const changed = response => response.meta.changes > 0
+
+class RequestError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+function requireThat(condition, status, message) {
+  if (!condition) throw new RequestError(status, message)
+}
+
+function json(data, status = 200, cookie) {
+  const headers = {
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin'
+  }
+  if (cookie) headers['Set-Cookie'] = cookie
+  return Response.json(data, { status, headers })
+}
+
+// Every mutation requires a non-simple JSON request. We never grant CORS.
+async function readBody(request) {
+  const origin = request.headers.get('Origin')
+  const site = request.headers.get('Sec-Fetch-Site')
+  requireThat((!origin || origin === new URL(request.url).origin) &&
+    (!site || site === 'same-origin' || site === 'none'), 403, '请从本站提交操作')
+  requireThat(/^application\/json\s*(;|$)/i.test(request.headers.get('Content-Type') || ''),
+    415, '请提交 JSON 数据')
+  const reader = request.body?.getReader()
+  requireThat(reader, 400, '请求内容为空')
+  const decoder = new TextDecoder()
+  let size = 0, content = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > 8192) {
+      await reader.cancel()
+      throw new RequestError(413, '提交内容过长')
+    }
+    content += decoder.decode(value, { stream: true })
+  }
+  let body
+  try {
+    body = JSON.parse(content + decoder.decode())
+  } catch {
+    throw new RequestError(400, '请求格式错误')
+  }
+  requireThat(body && typeof body === 'object' && !Array.isArray(body), 400, '需要 JSON 对象')
+  return body
+}
+
+function cookieName(request) {
+  return new URL(request.url).protocol === 'https:' ? '__Host-bghs' : 'bghs'
+}
+function cookie(request, token) {
+  const name = cookieName(request)
+  const secure = name.startsWith('__Host-') ? '; Secure' : ''
+  return name + '=' + token + '; HttpOnly; Path=/; SameSite=Lax; Max-Age=' +
+    (token ? SESSION_LIFETIME / 1000 : 0) + secure
+}
+function readToken(request) {
+  const prefix = cookieName(request) + '='
+  const token = (request.headers.get('Cookie') || '').split(';')
+    .map(pair => pair.trim()).find(pair => pair.startsWith(prefix))?.slice(prefix.length)
+  return /^[a-f0-9]{64}$/.test(token || '') ? token : null
+}
+async function currentUser(db, request) {
+  const token = readToken(request)
+  if (!token) return null
+  return sql(db, `SELECT u.id, u.name FROM sessions s JOIN users u ON u.id=s.user_id
+    WHERE s.digest=? AND s.expires_at>?`, await digest(token), Date.now()).first()
+}
+
+async function deriveKey(password, salt, iterations) {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits'])
+  const bytes = await crypto.subtle.deriveBits({
+    name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations
+  }, key, 256)
+  return hex(new Uint8Array(bytes))
+}
+function equalHash(a,b) {
+  let diff = 0
+  for (let i = 0; i < 64; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+// A single UPSERT reserves each attempt atomically, including simultaneous requests.
+async function throttle(db, scope, identity, limit, duration) {
+  const now = Date.now()
+  const key = scope + ':' + await digest(identity)
+  const attempt = await sql(db, `INSERT INTO rate_limits(bucket,attempts,expires_at) VALUES(?,1,?)
+    ON CONFLICT(bucket) DO UPDATE SET
+      attempts=CASE WHEN expires_at<=? THEN 1 ELSE attempts+1 END,
+      expires_at=CASE WHEN expires_at<=? THEN excluded.expires_at ELSE expires_at END
+    WHERE expires_at<=? OR attempts<?
+    RETURNING attempts`, key, now+duration, now, now, now, limit).first()
+  requireThat(attempt, 429, '请求过于频繁，请稍后重试')
+}
+
+async function authenticate(db, request, body, register) {
+  const name = typeof body.name === 'string' ? body.name.normalize('NFKC').trim() : ''
+  const key = name.toLowerCase()
+  const password = body.password
+  requireThat(/^[A-Za-z0-9_\p{Script=Han}-]{2,16}$/u.test(name), 400,
+    '用户名需要 2–16 个汉字、英文字母、数字、下划线或短横线')
+  requireThat(typeof password === 'string' && [...password].length >= 8 && [...password].length <= 72,
+    400, '密码长度需为 8–72 个字符')
+  const ip = request.headers.get('CF-Connecting-IP') || 'local'
+  await throttle(db, 'auth', ip, 45, 5 * 60_000)
+  if (!register) await throttle(db, 'login', ip + '/' + key, 12, 5 * 60_000)
+  let user
+  const now = Date.now()
+  if (register) {
+    const salt = secret(16)
+    const hash = await deriveKey(password, salt, ITERATIONS)
+    user = await sql(db, `INSERT INTO users(name,name_key,salt,password_hash,iterations,created_at)
+      VALUES(?,?,?,?,?,?) ON CONFLICT(name_key) DO NOTHING RETURNING id,name`,
+      name, key, salt, hash, ITERATIONS, now).first()
+    requireThat(user, 409, '这个用户名已被使用')
+  } else {
+    user = await sql(db, 'SELECT * FROM users WHERE name_key=?', key).first()
+    const hash = await deriveKey(password, user?.salt || secret(16), user?.iterations || ITERATIONS)
+    requireThat(user && equalHash(hash, user.password_hash), 401, '用户名或密码错误')
+  }
+  const token = secret()
+  const previous = readToken(request)
+  const jobs = [
+    sql(db, 'DELETE FROM sessions WHERE expires_at<=?', now),
+    sql(db, 'DELETE FROM rate_limits WHERE expires_at<=?', now),
+    sql(db, 'INSERT INTO sessions(digest,user_id,expires_at) VALUES(?,?,?)',
+      await digest(token), user.id, now + SESSION_LIFETIME)
+  ]
+  if (previous) jobs.push(sql(db, 'DELETE FROM sessions WHERE digest=?', await digest(previous)))
+  await db.batch(jobs)
+  return json({user:user.name}, 200, cookie(request,token))
+}
+
+const playerSeat = (row,id) => row.host_id === id ? 0 : row.guest_id === id && id != null ? 1 : null
+// Expiry is a deadline, independent of traffic and server timers. Finished games stay finished.
+const statusOf = row => row.status !== 'finished' && row.expires_at <= Date.now() ? 'expired' : row.status
+
+const selectRooms = full => `SELECT r.id,r.game,r.host_id,r.guest_id,r.ai,r.private,
+  r.created_at,r.expires_at,r.status,r.version,r.revision,r.result,h.name AS host,g.name AS guest
+  ${full ? ',r.state' : ''}
+  FROM rooms r JOIN users h ON h.id=r.host_id LEFT JOIN users g ON g.id=r.guest_id`
+
+function present(row, userId, full = false) {
+  const seat = playerSeat(row, userId)
+  const data = {
+    id:row.id, game:row.game, seat, status:statusOf(row),
+    players:[row.host, row.ai ? '策略 AI' : row.guest],
+    ai:!!row.ai, private:!!row.private, version:row.version,
+    createdAt:row.created_at, expiresAt:row.expires_at, result:JSON.parse(row.result)
+  }
+  if (full) {
+    requireThat(seat !== null, 403, '请先加入房间')
+    const game = games[row.game]
+    const state = JSON.parse(row.state)
+    data.view = state == null ? null : game.view(state, seat)
+    data.logs = state == null ? [] : game.logs(state)
+  }
+  return data
+}
+
+async function listRooms(db, user) {
+  const query = selectRooms(false)
+  const open = sql(db, query + ` WHERE r.status='waiting' AND r.private=0 AND r.expires_at>?
+    ORDER BY r.created_at DESC LIMIT 100`, Date.now())
+  const own = user && sql(db, query + ` WHERE r.host_id=? OR r.guest_id=?
+    ORDER BY r.created_at DESC`, user.id, user.id)
+  const [lobby, mine] = await db.batch(own ? [open, own] : [open])
+  return json({
+    rooms:mine?.results.map(r => present(r,user.id)) || [],
+    public:lobby.results.map(r => present(r,user?.id)).filter(r => r.status === 'waiting')
+  })
+}
+async function loadRoom(db, id) {
+  const row = await sql(db, selectRooms(true) + ' WHERE r.id=?', id).first()
+  requireThat(row, 404, '找不到房间，请检查房间号')
+  return row
+}
+async function roomResponse(db,id,user) {
+  return json({room:present(await loadRoom(db,id),user.id,true)})
+}
+
+// Randomized revision binds each snapshot to this specific write. In the same D1
+// transaction a stale CAS writes neither the state nor a duplicate event.
+async function commit(db, statement, id, revision, actor, command) {
+  const archive = sql(db, `INSERT INTO room_events(room_id,version,actor_id,created_at,command,state)
+    SELECT id,version,?,?,?,state FROM rooms WHERE id=? AND revision=?`,
+    actor, Date.now(), JSON.stringify(command), id, revision)
+  const [write] = await db.batch([statement,archive])
+  return changed(write)
+}
+function roomCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)),byte => alphabet[byte & 31]).join('')
+}
+function playBot(game, state) {
+  // Some games force a pass and leave the AI on move.
+  for (let i = 0; i < 64; i++) {
+    if (game.result(state)) return state
+    const action = game.bot(state,1)
+    if (action == null) return state
+    state = game.play(state,1,action)
+  }
+  throw new Error('AI exceeded the action limit')
+}
+
+async function createRoom(db,user,body) {
+  requireThat(typeof body.game === 'string' && Object.hasOwn(games, body.game), 400, '未找到游戏')
+  const game = games[body.game]
+  const {ai=false, private:hidden=false} = body
+  requireThat(typeof ai === 'boolean' && typeof hidden === 'boolean', 400, '房间选项错误')
+  requireThat(!ai || typeof game.bot === 'function', 400, '这款游戏暂不支持 AI')
+  await throttle(db, 'create', String(user.id), 20, 60_000)
+  const now = Date.now()
+  const state = ai ? JSON.stringify(playBot(game,game.create())) : null
+  for (let retry=0; retry<4; retry++) {
+    const id = roomCode(), revision = secret(16)
+    const insert = sql(db, `INSERT INTO rooms
+      (id,game,host_id,ai,private,created_at,expires_at,status,version,revision,state)
+      VALUES(?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(id) DO NOTHING`,
+      id, body.game, user.id, +ai, +(ai || hidden), now, now+ROOM_LIFETIME,
+      ai ? 'playing' : 'waiting', revision, state)
+    if (await commit(db, insert, id, revision, user.id, {type:'create'}))
+      return roomResponse(db,id,user)
+  }
+  throw new RequestError(503, '暂时无法分配房间号，请重试')
+}
+
+async function join(db, id, user) {
+  await throttle(db,'join',String(user.id),40,60_000)
+  const row = await loadRoom(db,id)
+  if (playerSeat(row,user.id) !== null) return json({room:present(row,user.id,true)})
+  requireThat(statusOf(row) === 'waiting', 409, '房间已满或已关闭')
+  const revision = secret(16)
+  const update = sql(db, `UPDATE rooms SET guest_id=?,status='playing',state=?,
+    version=version+1,revision=? WHERE id=? AND status='waiting' AND expires_at>? AND revision=?`,
+    user.id, JSON.stringify(games[row.game].create()), revision, id, Date.now(), row.revision)
+  if (!await commit(db,update,id,revision,user.id,{type:'join'})) {
+    const current = await loadRoom(db,id)
+    requireThat(playerSeat(current,user.id) !== null,409,'房间已满或已关闭')
+  }
+  return roomResponse(db,id,user)
+}
+
+async function cancel(db, id, user) {
+  const remove = await sql(db, `DELETE FROM rooms WHERE id=? AND host_id=?
+    AND status='waiting' AND expires_at>?`,id,user.id,Date.now()).run()
+  requireThat(changed(remove), 409, '只能取消自己仍在等待的房间')
+  return json({ok:true})
+}
+
+async function play(db, id, user, action) {
+  requireThat(action && typeof action === 'object' && !Array.isArray(action),400,'操作格式错误')
+  for (let retry=0; retry<4; retry++) {
+    const row = await loadRoom(db,id)
+    const seat = playerSeat(row,user.id)
+    requireThat(seat !== null,403,'只有房间中的玩家可以操作')
+    requireThat(statusOf(row) === 'playing',409,'本局尚未开始或已结束')
+    const game = games[row.game]
+    const state = JSON.parse(row.state)
+    let next
+    try {
+      next = game.play(state, seat, action)
+    } catch (error) {
+      throw new RequestError(409, error.message || '请检查操作后再试')
+    }
+    // Plan at the start of the round, before the human has submitted anything.
+    if (row.ai) next = playBot(game,next)
+    const result = game.result(next)
+    const revision = secret(16)
+    const update = sql(db, `UPDATE rooms SET state=?,result=?,status=?,version=version+1,revision=?
+      WHERE id=? AND revision=? AND status='playing' AND expires_at>?`,
+      JSON.stringify(next), JSON.stringify(result), result ? 'finished' : 'playing', revision,
+      id, row.revision, Date.now())
+    if (await commit(db,update,id,revision,user.id,{type:'play',action})) {
+      return roomResponse(db,id,user)
+    }
+    // Opponent committed first. Revalidate turn and action against the latest state.
+  }
+  throw new RequestError(409,'房间刚刚更新，请刷新后重试')
+}
+
+async function route(request, db) {
+  const path = new URL(request.url).pathname
+  const post = request.method === 'POST'
+  requireThat(post || request.method === 'GET',405,'不支持此请求方式')
+  const body = post ? await readBody(request) : null
+  if (post && (path === '/api/register' || path === '/api/login'))
+    return authenticate(db,request,body,path === '/api/register')
+  if (post && path === '/api/logout') {
+    const token = readToken(request)
+    if (token) await sql(db,'DELETE FROM sessions WHERE digest=?',await digest(token)).run()
+    return json({ok:true},200,cookie(request,''))
+  }
+  const user = await currentUser(db,request)
+  if (!post && path === '/api/me') return json({user:user?.name || null})
+  if (!post && path === '/api/rooms') return listRooms(db,user)
+  requireThat(user,401,'请先登录')
+  if (post && path === '/api/rooms') return createRoom(db,user,body)
+
+  const match = /^\/api\/rooms\/([a-zA-Z0-9]{6})(?:\/(join|cancel|play))?$/.exec(path)
+  requireThat(match,404,'找不到此地址')
+  const id = match[1].toUpperCase()
+  const operation = match[2]
+  if (!post && !operation) return roomResponse(db,id,user)
+  if (post && operation === 'join') return join(db,id,user)
+  if (post && operation === 'cancel') return cancel(db,id,user)
+  if (post && operation === 'play') return play(db,id,user,body.action)
+  throw new RequestError(405,'不支持此请求方式')
+}
+
+export async function api(request,db) {
+  try {
+    return await route(request,db)
+  } catch (error) {
+    if (error instanceof RequestError) return json({error:error.message},error.status)
+    console.error('API failure',request.method,new URL(request.url).pathname,error.name,error.message)
+    return json({error:'服务器未能完成操作，请稍后重试'},500)
+  }
+}
