@@ -7,6 +7,7 @@ import {decide} from './brass-bot.mjs'
 export const maxPlayers=4
 export const rules=[
   '目标｜经历运河、铁路两个时代。每个时代结束时结算线路与已翻面产业，最终总分最高者胜。同分依次比较收入等级和现金，仍相同则平局。',
+  '教学局｜只玩运河时代，末轮不收收入。除正常结算外，每剩 £4 得 1 分（最多 15 分），再加收入等级（负值扣分），已翻面的二级及以上产业再计一次分。线路只计一次。',
   '开局｜每人 £17，收入轨第 10 格，起始收入 £0。每人抓 8 张牌，另有 1 张牌面朝下弃置。2、3、4 人局每个时代分别进行 10、9、8 轮。首轮顺位随机，此后按上轮支出从少到多排序，同额保留先后。',
   '行动｜运河时代第一轮每人只行动一次，其他轮每人连续行动两次，可以重复。每次弃 1 张牌，探查共弃 3 张。完成本轮自己的全部行动后补到 8 张，牌堆耗尽后继续打完手牌。',
   '建造｜地点牌可在对应城市建造。产业牌须在自己的网络内使用，网络包括自己有产业的地点及自己线路的端点。没有任何产业和线路时可从任意合法地点起步。万能地点牌不含农场，农场只能用酿酒厂牌或万能产业牌。',
@@ -43,7 +44,7 @@ function begin(s){
   s.remaining=s.era==='canal'&&s.round===1?1:2
   s.logs.push(eraName(s)+'时代 · 第 '+s.round+' / '+s.rounds+' 轮 · '+line(s.order))
 }
-export function create({playerCount:n=2}={}){
+export function create({playerCount:n=2,intro=false}={}){
   if(![2,3,4].includes(n))throw Error('请选择 2 至 4 人')
   const s={serial:0,phase:'act',era:'canal',round:1,rounds:12-n,players:[],
     order:shuffle(Array.from({length:n},(_,i)=>i)),links:{},buildings:{},market:{coal:13,iron:8},
@@ -53,6 +54,10 @@ export function create({playerCount:n=2}={}){
     refill(s,p)
     p.discard.push(s.deck.pop())
     s.players.push(p)
+  }
+  if(intro){
+    s.intro=true
+    s.logs.push('教学局 · 只玩运河时代，终局另计现金、收入等级和已翻面的二级及以上产业')
   }
   begin(s)
   return s
@@ -106,24 +111,39 @@ export function tally(s){
     row.network+=points
     row.details.push([ends.map(k=>cities[k].name).join('—'),points])
   }
-  for(const r of rows)r.total+=r.industry+r.network
+  for(const [i,r] of rows.entries()){
+    r.total+=r.industry+r.network
+    if(!s.intro)continue
+    const p=s.players[i]
+    const cash=Math.min(15,Math.floor(Math.max(0,p.money)/4))
+    const level=income(p.pos)
+    const repeat=Object.values(s.buildings).reduce((sum,b)=>
+      sum+(b.owner===i&&b.flipped&&tile(b).level>=2?tile(b).vp:0),0)
+    r.extra=cash+level+repeat
+    r.total+=r.extra
+    r.details.push(['教学 · 每 £4 得 1 分（上限 15）',cash],['教学 · 收入等级',level],['教学 · 已翻面的二级及以上产业再计分',repeat])
+  }
   return rows
+}
+export function ranking(s,rows){
+  return s.order.slice().sort((a,b)=>rows[b].total-rows[a].total||
+    income(s.players[b].pos)-income(s.players[a].pos)||s.players[b].money-s.players[a].money)
 }
 function score(s){
   const rows=tally(s)
   s.settlements.push({era:s.era,rows})
   rows.forEach((r,i)=>{
     s.players[i].vp=r.total
-    s.logs.push(eraName(s)+'结算 · '+seatName(i)+' · 线路 +'+r.network+'，产业 +'+r.industry+'，累计 '+r.total+' 分')
+    s.logs.push(eraName(s)+'结算 · '+seatName(i)+' · 线路 +'+r.network+'，产业 +'+r.industry+(s.intro?'，教学加计 '+r.extra:'')+'，累计 '+r.total+' 分')
   })
-  if(s.era==='rail'){
-    const compare=(a,b)=>{
-      const x=s.players[a],y=s.players[b]
-      return y.vp-x.vp||income(y.pos)-income(x.pos)||y.money-x.money
-    }
-    const ranking=s.order.slice().sort(compare)
-    const winners=ranking.filter(i=>compare(i,ranking[0])===0)
-    const reason=winners.map(seatName).join('、')+'以 '+s.players[ranking[0]].vp+' 分'+(winners.length===1?'获胜':'战平')
+  if(s.era==='rail'||s.intro){
+    const order=ranking(s,rows),first=s.players[order[0]]
+    const tied=order.filter(i=>s.players[i].vp===first.vp)
+    const byIncome=tied.filter(i=>income(s.players[i].pos)===income(first.pos))
+    const winners=byIncome.filter(i=>s.players[i].money===first.money)
+    const tie=tied.length===1?'':winners.length>1?'（收入和现金也相同）':
+      byIncome.length===1?'（同分，收入等级更高）':'（同分同收入，现金更多）'
+    const reason=winners.map(seatName).join('、')+'以 '+first.vp+' 分'+(winners.length===1?'获胜':'战平')+tie
     s.result={winner:winners.length===1?winners[0]:null,winners,draw:winners.length>1,reason}
     s.logs.push(reason)
     s.turn=null;s.phase='end';s.remaining=0
@@ -169,7 +189,7 @@ function next(s){
   }
   // Equal spending preserves the just-completed turn order.
   s.order.sort((a,b)=>s.players[a].spent-s.players[b].spent)
-  const final=s.era==='rail'&&s.round===s.rounds
+  const final=(s.era==='rail'||s.intro)&&s.round===s.rounds
   const books=s.players.map((p,i)=>{
     const amount=final?0:income(p.pos)
     const text=seatName(i)+'支出 £'+p.spent+(final?'':'，收入 '+(amount<0?'−':'')+'£'+Math.abs(amount))
@@ -193,6 +213,29 @@ function discard(s,p,plan,discards){
     }
   }
   if(required)s.logs.push(seatName(s.turn)+' · 弃牌 '+discards.map(cardName).join('、'))
+}
+
+// Execute only the visible, deterministic effect. Never draw a card, run a
+// bot, collect end-of-round income or change turns while previewing a move.
+function execute(s,seat,plan){
+  if(plan.kind==='loan'){
+    const p=s.players[seat],target=income(p.pos)-3
+    while(income(p.pos)>target)p.pos--
+    p.money+=30
+    s.logs.push(seatName(seat)+' · 贷款 £30，收入降至 £'+target)
+  }else apply(s,seat,plan)
+}
+export function preview(visible,plan){
+  if(!['build','network','develop','sell','loan'].includes(plan.kind))return null
+  const seat=visible.turn
+  const after=structuredClone({...visible,settlements:[],logs:[]})
+  execute(after,seat,plan)
+  const before=tally(visible)
+  return {
+    money:after.players[seat].money,
+    flips:after.logs.filter(note=>note.includes('翻面')),
+    scores:tally(after).map((row,i)=>({total:row.total,delta:row.total-before[i].total}))
+  }
 }
 
 // Reuse generated plans only for the exact in-memory state of an immediate bot
@@ -224,16 +267,9 @@ export function play(state,seat,action){
     case 'scout':
       p.hand.push('wildIndustry','wildCity')
       s.logs.push(who+'探查，取得万能产业和万能地点牌');break
-    case 'loan':{
-      const target=income(p.pos)-3
-      while(income(p.pos)>target)p.pos--
-      p.money+=30
-      s.logs.push(who+'贷款 £30，收入降至 £'+target)
-      break
-    }
     case 'done':s.logs.push(who+'结束出售');break
     default:
-      apply(s,seat,plan)
+      execute(s,seat,plan)
       if(plan.kind==='sell'){
         s.phase='sell'
         if(options(s,seat).length)return s

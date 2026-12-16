@@ -1,5 +1,5 @@
 import {illustrations} from './brass-art.js'
-import {legal,cardName,price} from '../games/brass.mjs'
+import {legal,cardName,price,preview} from '../games/brass.mjs'
 import {types,tiles,cities,names,edges,income} from '../games/brass-data.mjs'
 import {renderBoard,colors,icon} from './brass-board.js'
 import {openPanel,checkSettlement} from './brass-panels.js'
@@ -48,7 +48,7 @@ function top(v){
   const rail=v.era==='rail'
   return `<button data-bb="menu" aria-label="房间菜单" title="大厅、房间号、规则及认输" aria-expanded="false">${glyph('menu')}</button>
     <strong class="bb-title">工业革命<span> · </span>伯明翰</strong>
-    <strong class="bb-age">${glyph(rail?'network':'canal')}${rail?'铁路':'运河'}<span>时代</span></strong>
+    <strong class="bb-age">${glyph(rail?'network':'canal')}${v.intro?'教学':rail?'铁路':'运河'}<span>${v.intro?'局':'时代'}</span></strong>
     <span class="bb-round"><span>第 </span>${v.round} / ${v.rounds} 轮</span>
     <span class="bb-deck" title="剩余牌库">${glyph('deck')}${v.deck}</span>
     <button class="bb-rates" data-panel="market" title="市场余量及价格" aria-label="市场价格"><i></i>£${price(v,'coal')}<i></i>£${price(v,'iron')}</button>
@@ -139,6 +139,16 @@ function steps(kind,v,me){
   return fields
 }
 
+function forecast(v,plan){
+  const info=preview(v,plan)
+  if(!info)return ''
+  const scores=info.scores.map(({total,delta},i)=>
+    '<span>'+dot(i)+' '+total+' 分 <b>'+(!delta?'不变':signed(delta))+'</b></span>').join('')
+  const change=info.scores[v.turn].delta
+  const flips=info.flips.map(line=>'<p>'+esc(line)+'</p>').join('')
+  return `<details class="bb-forecast"><summary>余 £${info.money} · 预估得分${change?' '+signed(change):'不变'}${info.flips.length?' · '+info.flips.length+' 块翻面':''}</summary>
+    <div>行动后立即计分，不含轮末收支</div><div class="bb-delta">${scores}</div>${flips}</details>`
+}
 function fresh(v){
   return {path:[],cards:[],kind:v.phase==='liquidate'?'liquidate':v.phase==='sell'?'sell':null}
 }
@@ -271,6 +281,7 @@ export function renderTable(root,room,send){
     }else if(plan){
       const bill=plan.sources?.map(s=>sourceText(v,s)).join('、')
       body=`<div class="bb-recap">${summary(v,plan,me)}${bill?'<p>取用 '+bill+'</p>':''}</div>
+        ${forecast(v,plan)}
         <button class="bb-send" data-submit ${shortage||sending?'disabled':''}>${sending?'提交中…':prompt||'确认'+labels[kind]+(plan.cost?' · 支付 £'+plan.cost:'')}</button>`
     }
     return `<div class="bb-edits"><strong>${labels[kind]}</strong>

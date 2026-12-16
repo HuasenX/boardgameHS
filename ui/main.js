@@ -170,14 +170,15 @@ function capacityField(k,solo=false){
     const n=i+2
     return `<option value="${n}" ${n===max?'selected':''}>${n} 人${solo?' · 你和 '+(n-1)+' 名 AI':''}</option>`
   })
-  return `<label>本局人数<select name="capacity">${options.join('')}</select></label>`
+  const mode=k==='brass'?'<label>游戏模式<select name="brassMode"><option value="standard">标准局 · 运河与铁路</option><option value="intro">教学局 · 只玩运河，另计奖励分</option></select></label>':''
+  return `<label>本局人数<select name="capacity">${options.join('')}</select></label>`+mode
 }
 function soloGame(k){
   if(k==='twilight')return form('冷战热斗 · 人机对战',settings(),'开始游戏',f=>start({game:k,ai:true,...variants(f)}))
   if(!groupGame(k))return start({game:k,ai:true})
   form(catalogue[k].title+' · 人机对战',capacityField(k,true)+
     '<p class="hint">其余席位由 AI 入座。想邀请好友一起对战 AI，可在「创建房间」中组桌。</p>',
-    '开始游戏',f=>start({game:k,ai:true,private:true,capacity:Number(f.capacity)}))
+    '开始游戏',f=>start({game:k,ai:true,private:true,capacity:Number(f.capacity),intro:f.brassMode==='intro'}))
 }
 function create(k){
   form('创建房间',`<label>游戏<select name="game">${ids.map(id=>`<option value="${id}" ${k===id?'selected':''}>${catalogue[id].title}</option>`).join('')}</select></label>
@@ -187,7 +188,7 @@ function create(k){
       <label><input type="radio" name="privacy" value="no">${icon('globe')}在公开房间中显示</label>
     </fieldset><p class="hint" id="createHint"></p>`,
     '创建房间',f=>start({game:f.game,ai:false,private:f.privacy==='yes',
-      ...(groupGame(f.game)?{capacity:Number(f.capacity)}:{}),...(f.game==='twilight'?variants(f):{})}))
+      ...(groupGame(f.game)?{capacity:Number(f.capacity),intro:f.brassMode==='intro'}:{}),...(f.game==='twilight'?variants(f):{})}))
   const select=dlg.querySelector('[name=game]')
   select.onchange=()=>{
     $('#tsSettings').hidden=select.value!=='twilight'
@@ -234,7 +235,7 @@ function roomOutcome(r){
 function roster(r){
   if(!groupGame(r.game))return esc(r.players[r.hostSeat])+(r.players[1-r.hostSeat]?' · '+esc(r.players[1-r.hostSeat]):' · 等待对手')
   const count=r.players.filter(Boolean).length
-  return `${count}/${r.capacity} 人 · ${r.players.filter(Boolean).map(esc).join('、')}`
+  return `${r.intro?'运河教学局 · ':''}${count}/${r.capacity} 人 · ${r.players.filter(Boolean).map(esc).join('、')}`
 }
 function roomItem(r){
   const g=catalogue[r.game]
@@ -286,7 +287,7 @@ function groupLobby(room){
   })
   return `<section id="groupLobby" class="wrap" aria-labelledby="groupTitle">
     <div class="groupHead">
-      <h2 id="groupTitle">${catalogue[room.game].title}</h2>
+      <h2 id="groupTitle">${catalogue[room.game].title}${room.intro?' · 运河教学局':''}</h2>
       ${button('rules:'+room.game,icon('book',17)+'规则','subtle')}
     </div>
     <div class="groupInvite">

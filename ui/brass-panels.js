@@ -1,6 +1,6 @@
 import {illustrations} from './brass-art.js'
 import {types,tiles,names,cities,income,maxIncome} from '../games/brass-data.mjs'
-import {tally,cardName,price} from '../games/brass.mjs'
+import {tally,ranking,cardName,price} from '../games/brass.mjs'
 import {icon,colors} from './brass-board.js'
 
 const esc=text=>String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -71,15 +71,16 @@ function scores(r,receipt){
   if(!over&&!receipt)tables.push({era:v.era,rows:tally(v),preview:true})
   const message=r.result?'<p class="bp-result">'+esc(r.result.reason)+'</p>':''
   const blocks=tables.reverse().map(t=>{
-    const order=t.rows.map((_,i)=>i).sort((a,b)=>t.rows[b].total-t.rows[a].total)
+    const order=(v.intro||t.era==='rail')?ranking(v,t.rows):
+      t.rows.map((_,i)=>i).sort((a,b)=>t.rows[b].total-t.rows[a].total)
     const rows=order.map(i=>{
       const stat=t.rows[i]
-      return `<details><summary>${label(r,i)}<span>${stat.before}</span><span>+${stat.network}</span><span>+${stat.industry}</span><b>${stat.total}</b></summary>
-        <div class="bp-detail">${stat.details.map(([item,n])=>'<div class="bp-row"><span>'+esc(item)+'</span><b>+'+n+'</b></div>').join('')||'没有得分项目'}</div></details>`
+      return `<details><summary>${label(r,i)}<span>${stat.before}</span><span>+${stat.network}</span><span>+${stat.industry}</span>${v.intro?'<span>'+(stat.extra>0?'+':'')+stat.extra+'</span>':''}<b>${stat.total}</b></summary>
+        <div class="bp-detail">${stat.details.map(([item,n])=>'<div class="bp-row"><span>'+esc(item)+'</span><b>'+(n>0?'+':'')+n+'</b></div>').join('')||'没有得分项目'}</div></details>`
     }).join('')
-    return '<h3>'+(t.era==='canal'?'运河时代':'铁路时代')+(t.preview?' · 现在结算的预估':' · 已结算')+'</h3><div class="bp-columns"><span>玩家</span><span>已有</span><span>线路</span><span>产业</span><span>合计</span></div>'+rows
+    return '<section class="'+(v.intro?'bp-intro':'')+'"><h3>'+(t.era==='canal'?'运河时代':'铁路时代')+(t.preview?' · 现在结算的预估':' · 已结算')+'</h3><div class="bp-columns"><span>玩家</span><span>已有</span><span>线路</span><span>产业</span>'+(v.intro?'<span>教学</span>':'')+'<span>合计</span></div>'+rows+'</section>'
   }).join('')
-  return message+blocks+'<p>展开玩家行可查每条线路和产业的分数。已有分数含商人奖励及此前结算。终局同分依次比较收入等级和现金。</p>'+
+  return message+blocks+(v.intro?'<p>教学局只玩运河时代。每 £4 加 1 分，最多 15 分。加上收入等级，负值扣分。已翻面的二级及以上产业再计一次分。</p>':'')+'<p>展开玩家行可查每条线路和产业的分数。已有分数含商人奖励及此前结算。终局同分依次比较收入等级和现金。</p>'+
     v.players.map((p,i)=>'<div class="bp-row">'+label(r,i)+'<span>收入 £'+income(p.pos)+'</span><span>现金 £'+p.money+'</span></div>').join('')
 }
 function logBook(r){

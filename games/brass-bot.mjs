@@ -81,12 +81,12 @@ export function decide(s,seat,plans){
   const p=s.players[seat], canal=s.era==='canal'
   const left=(s.rounds-s.round)*2+s.remaining
   const time=Math.max(0,Math.min(1,(left-1)/4))
-  const future=canal||left>1
+  const future=(canal&&!s.intro)||left>1
   const cash=p.money+(s.remaining===1&&future?income(p.pos):0)
   const solvency=Math.max(0,-income(p.pos))
   const graph=mapPosition(s,seat,time)
   const {points,margin,group,pending,supply,buyers,barrels,distance,market}=graph
-  const longGame=canal?1:time
+  const longGame=canal&&!s.intro?1:time
   const price=longGame*(p.money>35 ? .055 : .15)
   const incomeValue=longGame*(canal ? .92 : .44)*(solvency?1.5:1)
   const tileValue=(t,town)=>t.vp*(canal&&t.level>1?1.85:1)+
@@ -257,7 +257,14 @@ export function decide(s,seat,plans){
   }
   let choice=0,best=-Infinity
   for(const [i,plan] of plans.entries()){
-    const score=rate(plan)
+    let score=rate(plan)
+    // In the short game a late loan exchanges three income levels for up
+    // to eight cash points. Price the last action using the exact cash cap.
+    if(s.intro&&left===1&&s.phase==='act'){
+      const cashPoints=money=>Math.min(15,Math.floor(money/4))
+      if(plan.kind==='loan')score=cashPoints(p.money+30)-cashPoints(p.money)-3
+      else score+=cashPoints(p.money-plan.cost)-cashPoints(p.money)
+    }
     if(score>best){choice=i;best=score}
   }
   const plan=plans[choice], discards=[]

@@ -53,3 +53,5 @@
 .bp-zoom .bp-magnified{width:1580px;cursor:zoom-out}
 .bb-game .bb-card em img{width:56px;float:left;margin:1px 8px 3px 0;border-radius:4px}
 @media(max-height:530px){.bb-game .bb-card em img{display:none}}
+
+#brass-ledger .bp-intro :is(.bp-columns,summary){grid-template-columns:minmax(0,2.4fr) repeat(5,minmax(2.1em,1fr))}

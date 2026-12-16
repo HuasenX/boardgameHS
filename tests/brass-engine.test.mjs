@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {create,legal,play,tally,view,logs,bot,price} from '../games/brass.mjs'
+import {create,legal,play,tally,ranking,preview,view,logs,bot,price} from '../games/brass.mjs'
 import {income,deck,tiles,edges} from '../games/brass-data.mjs'
 import {packet,cursor,unpack} from '../ui/room-sync.js'
 
@@ -207,4 +207,70 @@ test('完整 4 人存档逐步重连，日志只发差量并防止串桌拼接',
   }
   assert.ok(s.result)
   assert.deepEqual(s.players.flatMap(p=>p.discard).sort(),deck(4).sort())
+})
+
+test('教学局 · 预估与结算一致，只重复计算已翻面的高级产业，现金封顶、收入可扣分',()=>{
+  const s=create({intro:true})
+  last(s,'canal')
+  Object.assign(s.players[0],{money:68,pos:8,vp:3})
+  Object.assign(s.players[1],{money:11,pos:15,vp:1})
+  place(s,'worcester:0',0,'cotton',2)
+  place(s,'walsall:0',0,'iron',1)
+  place(s,'birmingham:0',0,'goods',5,false)
+  s.links[edges.findIndex(e=>e.a==='worcester'&&e.b==='gloucester')]=0
+  const rows=tally(view(s,0))
+  assert.deepEqual(rows.map(r=>[r.network,r.industry,r.extra,r.total]),[[4,8,15-2+5,33],[0,0,2+3,6]])
+  const end=act(s,'pass')
+  assert.equal(end.phase,'end')
+  assert.equal(end.result.winner,0)
+  assert.deepEqual(end.settlements,[{era:'canal',rows}])
+  assert.deepEqual(end.players.map(p=>p.money),[68,11])
+  assert.equal(end.players[0].vp,33)
+})
+
+test('教学局 · 2 至 4 人打完手牌即结束，不发铁路时代手牌',()=>{
+  for(const playerCount of [2,3,4]){
+    let s=create({playerCount,intro:true})
+    for(let i=0;i<200&&!s.result;i++)s=play(s,s.turn,bot(s,s.turn))
+    assert.equal(s.phase,'end')
+    assert.equal(s.era,'canal')
+    assert.equal(s.round,12-playerCount)
+    assert.equal(s.settlements.length,1)
+    assert.ok(s.players.every(p=>p.hand.length===0))
+    assert.deepEqual(s.players.flatMap(p=>p.discard).sort(),deck(playerCount).sort())
+  }
+})
+
+test('终局计分面板和裁判同分时均按收入等级、现金排序',()=>{
+  const s=table(4)
+  last(s,'rail')
+  s.order=[1,2,3,0]
+  ;[11,10,12,11].forEach((pos,i)=>Object.assign(s.players[i],{pos,money:[9,80,6,8][i]}))
+  assert.deepEqual(ranking(s,tally(s)),[0,3,2,1])
+  const end=act(s,'pass')
+  assert.equal(end.result.winner,0)
+  assert.match(end.result.reason,/现金更多/)
+})
+
+test('行动预览 · 借用对手的铁能预测双方翻面和计分，且不触碰局面、牌库或日志',()=>{
+  const s=table()
+  s.remaining=2
+  s.round=2
+  s.players[0].hand=['beer','coal']
+  place(s,'dudley:1',1,'iron',2,false,1)
+  s.links[edges.findIndex(e=>e.a==='birmingham'&&e.b==='dudley')]=0
+  const visible=view(s,0),snapshot=structuredClone(visible)
+  const plans=legal(visible)
+  const choice=plans.findIndex(p=>p.kind==='develop'&&p.types.length===1)
+  const forecast=preview(visible,plans[choice])
+  assert.equal(forecast.money,17)
+  assert.equal(forecast.flips.length,1)
+  assert.deepEqual(forecast.scores,[{total:1,delta:1},{total:5,delta:5}])
+  const loan=preview(visible,plans.find(p=>p.kind==='loan'))
+  assert.equal(loan.money,47)
+  assert.deepEqual(visible,snapshot)
+  assert.equal(s.buildings['dudley:1'].qty,1)
+  const after=play(s,0,{serial:s.serial,choice,discards:['coal']})
+  assert.deepEqual(tally(after).map(r=>r.total),forecast.scores.map(r=>r.total))
+  assert.deepEqual(after.logs.filter(l=>l.includes('翻面')),forecast.flips)
 })

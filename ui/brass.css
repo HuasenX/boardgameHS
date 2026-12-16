@@ -265,3 +265,10 @@ body.playing:has(.bb-expanded) .tableBar strong{display:none}
   .bb-game .bb-edits{padding-bottom:1px}
   .bb-hand{gap:4px}
 }
+
+.bb-forecast{font-size:.93em;line-height:1.5;color:#cadad3;border-block:1px solid var(--bb-line);margin-bottom:6px}
+.bb-forecast summary{cursor:pointer;font-weight:600;color:#f6d998;padding:.42em 0}
+.bb-forecast p{margin:.35em 0}
+.bb-delta{display:flex;flex-wrap:wrap;gap:5px 12px;margin:.4em 0}
+.bb-delta span{display:inline-flex;align-items:center;gap:.3em}
+.bb-delta b{color:var(--gold)}

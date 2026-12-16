@@ -210,6 +210,7 @@ const groupColumns='r.capacity,r.guest2_id,r.guest3_id,r.bot_mask'
 const selectRooms = full => `SELECT r.id,r.game,${groupColumns},r.host_seat,r.optional_cards,r.civil_war,r.host_id,r.guest_id,r.ai,r.private,
   r.created_at,r.expires_at,r.status,r.version,r.revision,r.result,h.name AS host,g.name AS guest,g2.name AS guest2,g3.name AS guest3,
   ${draftColumns}
+  ,CASE WHEN r.game='brass' THEN json_extract(r.state,'$.intro') END AS intro
   ${full ? ',r.state' : ''}
   FROM rooms r JOIN users h ON h.id=r.host_id LEFT JOIN users g ON g.id=r.guest_id
   LEFT JOIN users g2 ON g2.id=r.guest2_id LEFT JOIN users g3 ON g3.id=r.guest3_id`
@@ -228,12 +229,14 @@ function present(row, userId, full = false, now=Date.now()) {
     ai:!!row.ai, private:!!row.private, version:visibleVersion(row,seat),
     createdAt:row.created_at, expiresAt:row.expires_at, result:JSON.parse(row.result)
   }
+  if(row.intro)data.intro=true
   if(row.capacity)Object.assign(data,{capacity:row.capacity,bots:botSeats(row)})
   if (data.result?.kind === 'timeout') data.status = 'expired'
   if (full) {
     requireThat(seat !== null, 403, '请先加入房间')
     const game = games[row.game]
-    const saved = JSON.parse(row.state)
+    // A waiting room can carry game options before any cards are dealt.
+    const saved = row.status==='waiting' ? null : JSON.parse(row.state)
     const state = data.result?.kind && game.committed ? game.committed(saved) : saved
     data.view = state == null ? null : game.view(state, seat)
     data.logs = state == null ? [] : game.logs(state,seat)
@@ -450,12 +453,12 @@ async function updateSeats(db,row,user,operation,body){
     }else if(operation==='start'){
       requireThat(!users.some((_,i)=>vacant(i)),409,'仍有空位，请邀请朋友或添加 AI')
       command.bots=botSeats(row)
-      state=playGroupBots(game,game.create({playerCount:row.capacity}),command.bots)
+      state=playGroupBots(game,game.create({playerCount:row.capacity,intro:!!row.intro}),command.bots)
     }
     const solo=!!state&&users.slice(1).every(id=>id==null)
     const update=sql(db,`UPDATE rooms SET guest_id=?,guest2_id=?,guest3_id=?,bot_mask=?,ai=?,
       status=?,state=?,version=version+1,revision=? WHERE id=? AND revision=? AND status='waiting' AND expires_at>?`,
-      users[1],users[2]??null,users[3]??null,mask,+solo,state?'playing':'waiting',state?JSON.stringify(state):null,
+      users[1],users[2]??null,users[3]??null,mask,+solo,state?'playing':'waiting',state?JSON.stringify(state):row.state,
       revision,id,row.revision,Date.now())
     if(await commit(db,update,id,revision,user.id,command)){
       return operation==='leave'?json({ok:true}):roomResponse(db,id,user)
@@ -474,6 +477,8 @@ async function createRoom(db,user,body) {
   const capacity=grouped?(body.capacity??game.maxPlayers):null
   requireThat(grouped ? Number.isInteger(capacity)&&capacity>=2&&capacity<=Math.min(4,game.maxPlayers)
     : body.capacity===undefined||body.capacity===2,400,'不支持该人数')
+  const intro=body.intro===undefined?false:body.intro
+  requireThat(typeof intro==='boolean'&&(!intro||body.game==='brass'),400,'教学局设置无效')
   const hostSeat=body.game==='twilight' ? body.hostSeat??0 : 0
   const optional=body.game==='twilight' ? body.optional??true : false
   // Older clients and rooms keep the standard opening, even though the new
@@ -485,9 +490,9 @@ async function createRoom(db,user,body) {
   await throttle(db, 'create', String(user.id), 20, 60_000)
   const now = Date.now()
   const botMask=grouped&&ai?(1<<capacity)-2:0
-  const initial=ai ? game.create(grouped?{playerCount:capacity}:{optional,civilWar}) : null
+  const initial=ai ? game.create(grouped?{playerCount:capacity,intro}:{optional,civilWar}) : null
   const state=ai?JSON.stringify(grouped?playGroupBots(game,initial,botSeats({capacity,bot_mask:botMask})):
-    playBot(game,initial,1-hostSeat)):null
+    playBot(game,initial,1-hostSeat)):intro?JSON.stringify({intro}):null
   for (let retry=0; retry<4; retry++) {
     const id = roomCode(), revision = secret(16)
     const insert = sql(db, `INSERT INTO rooms

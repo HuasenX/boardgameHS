@@ -261,3 +261,29 @@ test('伯明翰 · 多真人及人机混合的整局跨时代重连，归档逐�
     assert.equal(state,db.db.prepare('SELECT state FROM rooms WHERE id=?').get(room.id).state)
   }
 })
+
+test('伯明翰 · 教学局在等候、换人、加入 AI 和重连后保留，开局者不能改房间模式',async t=>{
+  const db=openDatabase(':memory:')
+  t.after(()=>db.db.close())
+  const a=client(()=>db),b=client(()=>db)
+  for(const [i,call] of [a,b].entries())await call('register',{name:'教学玩家'+i,password:'brass-integration'})
+  await a('rooms',{game:'brass',intro:'true'},400)
+  await a('rooms',{game:'twilight',intro:true},400)
+  const start=(await a('rooms',{game:'brass',capacity:3,intro:true})).room
+  const key='rooms/'+start.id
+  assert.equal(start.intro,true)
+  assert.equal(start.view,null)
+  assert.equal((await b('rooms')).public[0].intro,true)
+  await b(key+'/join',{})
+  await b(key+'/leave',{})
+  const after=(await b(key+'/join',{})).room
+  const ready=(await a(key+'/bot',{seat:2,add:true,version:after.version})).room
+  assert.equal(ready.view,null)
+  assert.equal(ready.intro,true)
+  const started=(await a(key+'/start',{version:ready.version,intro:false})).room
+  assert.equal(started.view.intro,true)
+  assert.equal((await b(key)).room.view.intro,true)
+  const solo=(await a('rooms',{game:'brass',ai:true,capacity:4,intro:true})).room
+  assert.equal(solo.view.intro,true)
+  assert.deepEqual(solo.bots,[1,2,3])
+})

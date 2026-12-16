@@ -101,12 +101,15 @@ def register(browser, url, device, errors):
     return page
 
 
-def new_game(page, url, capacity, solo=False):
+def new_game(page, url, capacity, solo=False, intro=False):
     page.goto(url)
     click(page, '[data-do="details:brass"]')
     action = 'ai' if solo else 'create'
     click(page, f'#dialog [data-do="{action}:brass"]')
     page.select_option('#dialog [name=capacity]', str(capacity))
+    assert page.input_value('#dialog [name=brassMode]') == 'standard'
+    if intro:
+        page.select_option('#dialog [name=brassMode]', 'intro')
     click(page, '#dialog [type=submit]')
     wait(page, GAME if solo else '#groupLobby')
 
@@ -267,8 +270,21 @@ def choose(page, view, used):
     raise AssertionError(f'No available action for this phase: {kinds}')
 
 
-def complete(page, url, capacity):
+def preview_check(page, url, capacity, caption):
     new_game(page, url, capacity, solo=True)
+    room = read_room(page)
+    click(page, '[data-kind=loan]')
+    click(page, '.bb-forecast summary')
+    assert page.locator('.bb-delta span').count() == capacity
+    assert '余 £47' in page.locator('.bb-forecast summary').inner_text()
+    screenshot(page, f'{caption}-preview')
+    click(page, '[data-bb=reset]')
+    assert read_room(page) == room, 'Local forecast changed the shared room'
+
+
+def complete(page, url, capacity, intro=False):
+    new_game(page, url, capacity, solo=True, intro=intro)
+    assert ('教学' in page.locator('.bb-age').inner_text()) == intro
     room = read_room(page)
     assert room['bots'] == list(range(1, capacity))
     check_private(room)
@@ -319,7 +335,13 @@ def complete(page, url, capacity):
         if room['view']['era'] != era or room['status'] == 'finished':
             wait(page, '#brass-ledger[open]')
             assert '现在结算的预估' not in page.locator('#brass-ledger').inner_text()
-            screenshot(page, f'{capacity}-{era}-settlement')
+            if intro:
+                assert page.locator('.bp-intro summary').count() == capacity
+                assert '教学局只玩运河时代' in page.locator('#brass-ledger').inner_text()
+                page.locator('.bp-intro summary').first.click()
+                screenshot(page, 'intro-settlement')
+            else:
+                screenshot(page, f'{capacity}-{era}-settlement')
             assert len(room['view']['settlements']) == (1 if era == 'canal' else 2)
             click(page, '#brass-ledger [data-bp=accept]')
             page.locator('#brass-ledger').wait_for(state='hidden')
@@ -328,7 +350,10 @@ def complete(page, url, capacity):
             print(f'{capacity} seats {era}: {counts[era]} regular actions', flush=True)
     assert room['status'] == 'finished' and room['result']
     rounds = 12 - capacity
-    assert counts == {'canal': 2 * rounds - 1, 'rail': 2 * rounds}, counts
+    expected = {'canal': 2 * rounds - 1}
+    if not intro:
+        expected['rail'] = 2 * rounds
+    assert counts == expected, counts
     assert used['network'] and used['build'], used
     click(page, '[data-panel=logs]:visible')
     wait(page, '#brass-ledger[open]')
@@ -349,12 +374,14 @@ def run(browser, url, all_sizes):
             pages.append(register(browser, url, device, errors))
         for capacity in (2, 3, 4):
             waiting(pages, url, capacity)
-        for page in pages:
+        for i, page in enumerate(pages):
+            preview_check(page, url, [4, 2, 3, 4][i], DEVICES[i][0])
             page.goto(url)
         complete(pages[0], url, 4)
         if all_sizes:
             complete(pages[1], url, 2)
             complete(pages[2], url, 3)
+            complete(pages[3], url, 2, intro=True)
         assert not errors, errors
     except Exception:
         for p, device in zip(pages, DEVICES):
