@@ -36,7 +36,8 @@ function table(t){
     act(0,8)
     act(1,18)
     render()
-    click('[data-ack]');click('[data-ack]')
+    assert.equal(root.querySelectorAll('dialog .ts-receipt').length,2)
+    click('[data-ack]')
     assert.ok(!q('dialog').open)
   }
   return {render,act,q,click,choose,open,room,window}

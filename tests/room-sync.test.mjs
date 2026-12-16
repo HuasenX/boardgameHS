@@ -146,3 +146,51 @@ test('跨过结算窗口、日志截短或内容不同都能无损回退',async(
   const delta=await packet(room(41),known)
   assert.throws(()=>unpack(delta,room(39)))
 })
+
+test('棋类只补发新棋谱和日志，跳过或终局附加行也能还原，旧客户端仍获取全量', async()=>{
+  for(const game of ['gomoku','reversi']){
+    const base={id:'TEST03',seat:0,game,status:'playing',createdAt:8,version:4,
+      view:{moves:[3,6]},logs:['第 1 手','第 2 手']}
+    const end={...base,version:5,status:'finished',view:{moves:[3,6,8]},logs:base.logs.concat(['第 3 手','白方跳过','终局'])}
+    const patch=await packet(end,await cursor(base))
+    assert.deepEqual(patch.room.view.moves,[8])
+    assert.deepEqual(patch.room.logs,end.logs.slice(2))
+    assert.deepEqual(unpack(patch,base),end)
+    assert.deepEqual(await packet(end,'TEST03.8.0.4.playing'),{room:end})
+    for(const changed of [{view:{moves:[3,7]}},{logs:['不同记录']},{seat:1}]){
+      assert.deepEqual(await packet(end,await cursor({...base,...changed})),{room:end})
+    }
+    assert.throws(()=>unpack(patch,{...base,view:{moves:[6]}}))
+  }
+})
+
+test('我的对局按实际决策玩家提示轮次，头条同时选择、私人草稿与对手响应互不泄漏',async t=>{
+  const {a,b,key,move,db,state}=await fixture(t)
+  const mine=async who=>(await who('rooms?scope=mine')).rooms[0]
+  const turns=async()=>Promise.all([a,b].map(async who=>(await mine(who)).myTurn))
+  assert.equal((await mine(a)).myTurn,undefined)
+  await b(key+'/join',{})
+  const s=JSON.parse(state())
+  s.hands=[[8,7,22],[18,20,23]]
+  db().prepare('UPDATE rooms SET state=?').run(JSON.stringify(s))
+  assert.deepEqual(await turns(),[true,false])
+  await move(a,'romania')
+  await move(a,'poland',{count:5})
+  assert.deepEqual(await turns(),[false,true])
+  await move(b,'italy',{count:7})
+  assert.deepEqual(await turns(),[true,true])
+  await move(a,8)
+  assert.deepEqual(await turns(),[false,true])
+  await move(b,18)
+  assert.deepEqual(await turns(),[true,false])
+  const baseline=await mine(b)
+  await move(a,'ops:7',{operation:'influence'})
+  assert.deepEqual(await mine(b),baseline)
+  await move(a,'retract')
+  await move(a,'before:22')
+  assert.deepEqual(await turns(),[false,true])
+  await move(b,'romania')
+  assert.deepEqual(await turns(),[true,false])
+  await b(key+'/resign',{})
+  assert.equal((await mine(a)).myTurn,undefined)
+})

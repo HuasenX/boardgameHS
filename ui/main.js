@@ -1,3 +1,4 @@
+import {openPractice,closePractice} from './table-practice.js'
 import {tutorial,lessonLabel} from './tutorial.js'
 import {disposeFeed} from './action-feed.js'
 import {cursor,unpack,waitingForOpponent} from './room-sync.js'
@@ -9,7 +10,7 @@ import * as classic from './classic.js'
 import { extraCatalogue } from './extra-catalogue.js'
 
 const catalogue = {
-  twilight:{practice:()=>import('./learn-twilight-cards.js'),practiceName:'逐张练牌',learn:()=>import('./learn-twilight.js'),title:'冷战热斗',type:'策略',time:'120–180',level:'困难',line:'执掌美国或苏联，在十个回合的历史事件与全球博弈中争夺影响力。',cover:'space',poster:'poles',ui:twilight},
+  twilight:{practice:()=>import('./learn-twilight-cards.js'),practiceName:'逐张演练',learn:()=>import('./learn-twilight.js'),title:'冷战热斗',type:'策略',time:'120–180',level:'困难',line:'执掌美国或苏联，在十个回合的历史事件与全球博弈中争夺影响力。',cover:'space',poster:'poles',ui:twilight},
   brass:{learn:()=>import('./learn-brass.js'),title:'工业革命：伯明翰',type:'策略',time:'60–120',level:'困难',line:'从运河走向铁路，在英格兰中部兴建工厂、争夺市场，经营跨越百年的产业。',ui:brass},
   poles: {title:'两极之间',type:'策略',time:'10–15',level:'中等',line:'回到冷战年代，在六大洲秘密部署影响力，争夺世界格局的主导权。',cover:'space',ui:poles},
   gomoku:{learn:()=>import('./learn-gomoku.js'),title:'五子棋',type:'棋类',time:'5–10',level:'简单',line:'方寸棋盘，黑白交锋。抢先连成五子，在攻守转换间赢下棋局。',ui:classic},
@@ -160,7 +161,9 @@ function withUser(callback){return data.user?callback():auth('login',callback)}
 function details(k,onlyRules=false){
   const g=catalogue[k]
   const rules=games[k].rules.split('\n').map(p=>`<p>${esc(p).replace(/^(.+?)｜/,'<strong>$1</strong>　')}</p>`).join('')
-  modal(g.title+(onlyRules?' · 规则':''),`${onlyRules?'':cover(k)+meta(k)+teach(k,'lesson-entry wide')}<div class="rules">${rules}</div>${onlyRules?'':`<div class="actions">${button('create:'+k,icon('plus')+'创建房间','primary')+button('ai:'+k,icon('bot')+'人机对战','outline')}</div>`}`)
+  const drill=onlyRules&&data.room?.game===k&&g.learn?
+    button('drill:'+k,icon('book',16)+'局内教学 · 跟着操作','lesson-entry wide'):''
+  modal(g.title+(onlyRules?' · 规则':''),`${onlyRules?drill:cover(k)+meta(k)+teach(k,'lesson-entry wide')}<div class="rules">${rules}</div>${onlyRules?'':`<div class="actions">${button('create:'+k,icon('plus')+'创建房间','primary')+button('ai:'+k,icon('bot')+'人机对战','outline')}</div>`}`)
 }
 const settings=()=>`<div id="tsSettings"><label>我的阵营<select name="hostSeat"><option value="0">苏联 · 红方</option><option value="1">美国 · 蓝方</option></select></label>
     <label>牌组<select name="deck"><option value="full">豪华版 · 含 7 张可选牌（110 张）</option><option value="base">标准牌组（103 张）</option></select></label>
@@ -240,7 +243,7 @@ function roomOutcome(r){
 function roster(r){
   if(!groupGame(r.game))return esc(r.players[r.hostSeat])+(r.players[1-r.hostSeat]?' · '+esc(r.players[1-r.hostSeat]):' · 等待对手')
   const count=r.players.filter(Boolean).length
-  return `${r.intro?'运河教学局 · ':''}${count}/${r.capacity} 人 · ${r.players.filter(Boolean).map(esc).join('、')}`
+  return `${r.intro?'运河短局 · ':''}${count}/${r.capacity} 人 · ${r.players.filter(Boolean).map(esc).join('、')}`
 }
 function roomItem(r){
   const g=catalogue[r.game]
@@ -249,8 +252,8 @@ function roomItem(r){
     ? r.status==='playing'?button('resign:'+r.id,'认输并关闭','link')
       :r.status==='waiting'?(r.hostSeat===r.seat?button('cancel:'+r.id,'解散房间','link'):button('leave:'+r.id,'退出房间','link')):''
     :''
-  const title=r.status==='waiting'&&groupGame(r.game)&&r.players.every(Boolean)?'等待开局':roomOutcome(r)
-  return `<div class="entry">${cover(r.game)}<div><b>${g.title} <span class="tag ${r.status}">${title}</span></b>
+  const title=r.myTurn?'轮到你了':r.myTurn===false?'等待对方':r.status==='waiting'&&groupGame(r.game)&&r.players.every(Boolean)?'等待开局':roomOutcome(r)
+  return `<div class="entry${r.myTurn?' is-next':''}">${cover(r.game)}<div><b>${g.title} <span class="tag ${r.status}">${title}</span></b>
     <p>${roster(r)}</p>
     <p>#${r.id} ${r.game==='twilight'?' · '+twilightSettings(r)+' · '+((r.seat??(1-r.hostSeat))?'美国':'苏联'):''} ${['playing','waiting'].includes(r.status)?' · '+expires(r)+' 截止':''}</p>
     ${end?.kind?'<p>'+esc(end.reason)+'</p>':manage}
@@ -268,6 +271,10 @@ async function list(seq,signal){
   const fresh=await api('rooms?scope='+(mine?'mine':'public'),undefined,{},signal)
   if(locationKey!==seq||signal?.aborted)return
   const items=mine?fresh.rooms:fresh.public
+  if(mine){
+    const rank=r=>r.myTurn?0:r.status==='playing'?1:r.status==='waiting'?2:3
+    items.sort((a,b)=>rank(a)-rank(b)||(rank(a)<3?a.expiresAt-b.expiresAt:0))
+  }
   const html=items.length?items.map(roomItem).join(''):`<div class="empty">${icon(mine?'history':'rooms',38)}${mine?'还没有对局，去大厅选一款游戏吧。':'暂无等待加入的公开房间'}${mine?button('home','去游戏大厅','outline'):joinBtn()}</div>`
   const changed=html!==data.listing
   if(changed)box.innerHTML=html
@@ -292,7 +299,7 @@ function groupLobby(room){
   })
   return `<section id="groupLobby" class="wrap" aria-labelledby="groupTitle">
     <div class="groupHead">
-      <h2 id="groupTitle">${catalogue[room.game].title}${room.intro?' · 运河教学局':''}</h2>
+      <h2 id="groupTitle">${catalogue[room.game].title}${room.intro?' · 运河短局':''}</h2>
       ${button('rules:'+room.game,icon('book',17)+'规则','subtle')}
     </div>
     <div class="groupInvite">
@@ -332,6 +339,7 @@ async function groupCommand(operation,payload={}){
 function showRoom(room){
   const r=data.room
   if(r&&r.id===room.id&&r.seat===room.seat&&r.createdAt===room.createdAt&&(r.view===null||$('#table')?.firstElementChild)&&(r.version>room.version||(r.version===room.version&&r.status===room.status)))return
+  closePractice()
   data.room=room
   if(room.status!=='playing'&&dlg.open&&dlg.querySelector('[data-do="confirmResign:'+room.id+'"]'))dlg.close()
   const k=room.game,g=catalogue[k]
@@ -449,6 +457,7 @@ function route(){
   stopSync()
   $('#connection').hidden=true
   data.room=null;data.listing=null
+  closePractice()
   disposeFeed()
   poles.disposeTable?.()
   twilight.disposeTable?.()
@@ -466,11 +475,7 @@ function route(){
     const practice=track&&g.practice
     const alternate=g.practice&&{href:'#learn/'+lesson+(practice?'':'/cards'),name:practice?'基础教学':g.practiceName}
     const course=practice?lesson+'/cards':lesson
-    ;(practice||g.learn)().then(module=>{
-      if(locationKey===seq)tutorial(main,{id:lesson,course,alternate,user:data.user,title:g.title,...module})
-    }).catch(()=>{
-      if(locationKey===seq)main.innerHTML='<div class="empty">加载失败，请刷新重试。 <a href="#home">返回大厅</a></div>'
-    })
+    tutorial(main,{id:lesson,course,alternate,user:data.user,title:g.title})
     return
   }
   data.page=/^room\/[A-Z0-9]{6}$/.test(hash)?'room':['mine','rooms'].includes(hash)?hash:'home'
@@ -484,7 +489,7 @@ function route(){
     sync(seq)
   }
 }
-async function act(action,k){
+async function act(action,k,step){
   switch(action){
     case 'home':location.hash='home';break
     case 'mine':location.hash='mine';break
@@ -496,6 +501,9 @@ async function act(action,k){
     case 'switch':auth(k,afterLogin);break
     case 'slide':case 'prev':case 'next':
       data.index=action==='slide'?+k:(data.index+(action==='prev'?-1:1)+ids.length)%ids.length;featured();break
+    case 'drill':case 'drillCard':
+      if(data.room?.game===k)await openPractice(data.room,catalogue[k],step,action==='drillCard')
+      break
     case 'learn':dlg.close();location.hash='learn/'+k;break
     case 'details':case 'rules':details(k,action==='rules');break
     case 'like':{

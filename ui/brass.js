@@ -1,7 +1,7 @@
 import {updateFeed,replayFeed} from './action-feed.js'
 import {describeBrass} from './brass-feedback.js'
 import {illustrations} from './brass-art.js'
-import {legal,cardName,price,preview} from '../games/brass.mjs'
+import {legal,cardName,price,preview,rules} from '../games/brass.mjs'
 import {types,tiles,cities,names,edges,income} from '../games/brass-data.mjs'
 import {renderBoard,colors,icon,locateAction} from './brass-board.js'
 import {openPanel,checkSettlement} from './brass-panels.js'
@@ -44,6 +44,47 @@ function cardHelp(c){
   if(c==='wildIndustry')return '可在你的网络内建造任何产业，也可建造相连的农场酒厂。'
   if(cities[c])return '地点牌 · 无需在你的网络内。可用地块类型为'+[...new Set(cities[c].slots.flat())].map(t=>names[t]).join('、')+'。'
   return '产业牌 · 在你的网络内建造'+typesAt(c).map(t=>names[t]).join('或')+'。若你在地图上还没有产业或线路，可以在任意合法地点建造。'
+}
+
+const guideButton=`<button data-bb="guide" aria-label="行动指引" aria-haspopup="dialog">${glyph('guide')}指引</button>`
+const rulebook=rules.split('\n').map(line=>{
+  const [title,text]=line.split('｜')
+  return '<p><b>'+esc(title)+'</b>　'+esc(text)+'</p>'
+}).join('')
+function hints(v){
+  return {
+    build:'地点牌直达指定城市。产业牌在自己的网络内用，空网络可另起点。优先用专用空位，只能建玩家板上尚存的最低等级。'+(v.era==='canal'?'运河时代每城限一家自己的产业。':'标有限运河的板块须先研发移除。'),
+    network:'从自己的产业或线路端点延伸，空网络可任选起点。'+(v.era==='canal'?'一段运河 £3。':'单段 £5，双段共 £15 加一桶酒。每段铺完立即取一煤，不能借第二段为第一段取煤。'),
+    develop:'从玩家板依次移除一至两块，每块用一铁。可重复同类，带禁研发标记的陶瓷厂只能建造。',
+    sell:'找相连且匹配的商人，按需付酒后翻面。可借道对手线路。用该商人的酒才有奖励，继续出售无需再弃牌。',
+    loan:'获得 £30，收入降三级至相应等级的最高格，最低 −10。收到的钱不冲抵当轮支出。',
+    scout:'弃三张牌，换万能地点与万能产业各一张。持有任一万能牌时不能探查。',
+    pass:'弃一张牌，放弃这一次行动。尚有第二次行动时仍可继续。',
+    liquidate:'按建造价的一半向下取整收回现金，不能卖线路。补足欠款就停止。无产业可卖时，每缺 £1 扣 1 分，最低 0 分。'
+  }
+}
+// Query the same legal plans as the board with only the cash constraint
+// relaxed. This distinguishes an exact shortfall from a blocked route.
+function blocked(v,kind,card,plans=[]){
+  const p=v.players[v.turn]
+  if(kind==='loan')return '收入等级为 '+income(p.pos)+'，再降三级会低于 −10。'
+  if(kind==='scout')return p.hand.some(c=>c.startsWith('wild'))?'手里还有万能牌，先用掉它。':'只有 '+p.hand.length+' 张牌，需要至少三张。'
+  if(kind==='pass')return '没有手牌可弃。'
+  if(kind==='sell'){
+    const stock=Object.values(v.buildings).filter(b=>b.owner===v.turn&&!b.flipped&&['cotton','pottery','goods'].includes(b.type))
+    if(!stock.length)return '没有未翻面的棉纺厂、制造厂或陶瓷厂。'
+    if(!stock.some(b=>v.merchants.some(m=>m.types.includes(b.type))))return '没有商人收购你的产品。'
+    return '请检查通往匹配商人的线路和可用啤酒。'
+  }
+  const matching=plans.filter(a=>a.kind===kind&&(!card||kind!=='build'||a.cards.includes(card)))
+  if(matching.length){
+    const min=matching.reduce((cost,a)=>Math.min(cost,a.cost),Infinity)
+    return '最低需 £'+min+'，还差 £'+(min-p.money)+'。'
+  }
+  if(kind==='network')return Object.values(v.links).filter(x=>x===v.turn).length>=14?'线路板块已用完。':'没有可铺的线路。请检查网络端点'+(v.era==='rail'?'及煤炭来源。':'。')
+  if(kind==='develop')return '可研发板块已耗尽或被禁止研发的板块挡住。'
+  if(card&&plans.some(a=>a.kind==='build'))return cardName(card)+'无匹配方案，试试换牌。'
+  return '没有匹配方案，请核对牌、空位、可建等级和相连煤源。'
 }
 
 function top(v){
@@ -149,7 +190,7 @@ function forecast(v,plan){
   const change=info.scores[v.turn].delta
   const flips=info.flips.map(line=>'<p>'+esc(line)+'</p>').join('')
   return `<details class="bb-forecast"><summary>余 £${info.money} · 预估得分${change?' '+signed(change):'不变'}${info.flips.length?' · '+info.flips.length+' 块翻面':''}</summary>
-    <div>行动后立即计分，不含轮末收支</div><div class="bb-delta">${scores}</div>${flips}</details>`
+    <div>假设行动后即结束时代，不含轮末收支</div><div class="bb-delta">${scores}</div>${flips}</details>`
 }
 function fresh(v){
   return {path:[],cards:[],kind:v.phase==='liquidate'?'liquidate':v.phase==='sell'?'sell':null}
@@ -159,6 +200,7 @@ export function renderTable(root,room,send){
   const active=room.status==='playing'&&room.seat===v.turn
   const me=room.seat,hand=v.players[me].hand
   const list=active?legal(v):[]
+  const notes=hints(v)
   const discarding=active&&v.phase==='act'
   let draft=fresh(v),undo=[],sending=false,error=''
   let el=root.querySelector('.bb-game')
@@ -222,10 +264,17 @@ export function renderTable(root,room,send){
     if(!possible.length)return
     for(const f of steps(kind,v,me)){
       const variants=new Map()
-      for(const p of possible)variants.set(f.get(p),p)
+      for(const p of possible){
+        const key=f.get(p)
+        const row=variants.get(key)
+        if(row){
+          row[2]=Math.min(row[2],p.cost)
+          row[3]=Math.max(row[3],p.cost)
+        }else variants.set(key,[key,p,p.cost,p.cost])
+      }
       if(variants.size<=1)continue
       step=f
-      selections=[...variants].sort(([a],[b])=>a===null?-1:b===null?1:0)
+      selections=[...variants.values()].sort(([a],[b])=>a===null?-1:b===null?1:0)
       return
     }
     plan=possible[0]
@@ -259,21 +308,50 @@ export function renderTable(root,room,send){
           <span>${sign}</span><b>${cardName(c)}</b>${selected?'<i>✓</i>':''}<em>${art}${desc}</em></button>`
       }).join('')}</div>`
   }
+  function guideHTML(){
+    const {kind,cards}=draft
+    const p=v.players[me],card=cards.length?hand[cards[0]]:null
+    const kinds=active&&kind?[kind]:actions
+    const resources=kinds.some(k=>['build','network','develop','sell'].includes(k))
+    const drill={build:v.era==='canal'?0:8,network:v.era==='canal'?1:7,develop:3,sell:6,loan:4,scout:5,pass:5,liquidate:9}
+    const task=!active?'等待对手时可以先了解行动。':step?step.title+' · '+selections.length+' 个选项':
+      plan?summary(v,plan,me):card?'已选 '+cardName(card)+' · 只有建造需匹配牌':'先选手牌或行动，灰色行动的限制见下方。'
+    let rich
+    const rows=kinds.map(k=>{
+      const offers=kind&&active?possible:list.filter(a=>a.kind===k&&available(a))
+      const locked=active&&!offers.length
+      let status=''
+      if(locked){
+        if(['build','network','develop'].includes(k))rich??=legal({...v,players:v.players.map((a,i)=>i===me?{...a,money:Infinity}:a)})
+        status=blocked(v,k,card,rich)
+      }else if(active){
+        const min=offers.reduce((cost,a)=>Math.min(cost,a.cost),Infinity)
+        const max=offers.reduce((cost,a)=>Math.max(cost,a.cost),0)
+        const discards=k==='scout'?3:required
+        status=(discards?'弃 '+discards+' 张':'无需弃牌')+(max?' · 支出 £'+min+(min===max?'':'–'+max):'')
+      }
+      return `<section data-guide-kind="${k}" class="${locked?'bp-locked':''}">
+        <strong>${labels[k]}</strong><span>${esc(status)}</span>
+        <button data-do="drill:brass:${drill[k]}" aria-label="练一下${labels[k]}">练一下</button>
+        <p>${notes[k]}</p></section>`
+    }).join('')
+    const cardsInfo=[...new Set(hand)].map(c=>'<p><b>'+esc(cardName(c))+'</b>　'+esc(cardHelp(c))+'</p>').join('')
+    return `<div class="bp-guide"><div><b>现金 £${p.money} · ${resources?'市场煤 £'+price(v,'coal')+' · 铁 £'+price(v,'iron'):'收入等级 '+signed(income(p.pos))}</b><br>${esc(task)}</div>
+      ${rows}
+      ${resources?'<p>煤取相连最近的矿，无煤须连外部市场购买。铁可取全图，用尽才可买。自己的啤酒无需连通，对手的须相连。</p>':''}
+      ${cardsInfo?'<details><summary>查看我的手牌用途</summary>'+cardsInfo+'</details>':''}
+      <details><summary>查看完整规则</summary>${rulebook}</details></div>`
+  }
   function commandHTML(){
     if(!active)return ''
     const {kind,cards,path}=draft
     if(!kind){
       const zero=cards.length&&hand[cards[0]]
-      const help=zero?(!list.some(p=>p.kind==='build'&&available(p))?'这张牌暂时不能建造，仍可用于其他行动。':cardHelp(zero)):'可先选行动或手牌。只有建造需要匹配卡牌。'
-      const notes={
-        build:'以地点牌或产业牌建造对应产业',network:v.era==='canal'?'铺设运河 £3':'铺设铁路 £5，或两段 £15 和一桶酒。每段需要一煤',
-        develop:'从玩家板移除一到两块产业，每块需要一铁',sell:'出售相连商人收购的产品，按需消耗啤酒',
-        loan:'获得 £30，收入降三级',scout:'弃三张换两张万能牌，已有万能牌时不可选',pass:'弃一张牌并跳过本次行动'
-      }
+      const help=zero?(!list.some(p=>p.kind==='build'&&available(p))?'这张牌暂时不能建造，仍可用于其他行动。':cardHelp(zero)):'仅建造需匹配手牌。点「指引」查看费用和受限原因。'
       return `<div class="bb-kinds">${actions.map(k=>{
         const ok=list.some(p=>p.kind===k&&available(p))
         return `<button data-kind="${k}" title="${notes[k]}" ${ok?'':'disabled'}>${glyph(k==='network'&&v.era==='canal'?'canal':k)}${labels[k]}</button>`
-      }).join('')}<button data-do="rules:brass">${glyph('guide')}规则</button></div><p class="bb-explain">${help}</p>`
+      }).join('')}${guideButton}</div><p class="bb-explain">${help}</p>`
     }
     const shortage=required-cards.length
     const prompt=shortage?(kind==='scout'?'还需选 '+shortage+' 张手牌':kind==='build'?'先选择匹配的牌':'选择任意 1 张弃牌'):''
@@ -285,14 +363,14 @@ export function renderTable(root,room,send){
       }).join(' › ')
       body=`<div class="bb-prompt">${step.title}${step.board?' · 可点地图':''}</div>
         ${trail?'<div class="bb-trail">'+trail+'</div>':''}
-        <div class="bb-options">${selections.map(([value,p],i)=>`<button data-option="${i}">${step.label(value,p)}</button>`).join('')}</div>`
+        <div class="bb-options">${selections.map(([value,p,min,max],i)=>`<button data-option="${i}" data-value="${esc(value)}">${step.label(value,p)}${max&&step.title!=='选择资源来源'?'<small>£'+min+(min<max?' 起':'')+'</small>':''}</button>`).join('')}</div>`
     }else if(plan){
       const bill=plan.sources?.map(s=>sourceText(v,s)).join('、')
       body=`<div class="bb-recap">${summary(v,plan,me)}${bill?'<p>取用 '+bill+'</p>':''}</div>
         ${forecast(v,plan)}
         <button class="bb-send" data-submit ${shortage||sending?'disabled':''}>${sending?'提交中…':prompt||'确认'+labels[kind]+(plan.cost?' · 支付 £'+plan.cost:'')}</button>`
     }
-    return `<div class="bb-edits"><strong>${labels[kind]}</strong>
+    return `<div class="bb-edits"><strong>${labels[kind]}</strong>${guideButton}
       ${undo.length?'<button data-bb="back">'+glyph('back')+'上一步</button>':''}
       ${v.phase==='sell'?'<button data-kind="done">结束出售</button>':''}
       ${discarding?'<button data-bb="reset">取消</button>':''}</div>${body}`
@@ -301,7 +379,7 @@ export function renderTable(root,room,send){
     if(room.status!=='playing')return `<button class="bb-final" data-panel="scores">${glyph('scores')}${esc(room.result?.reason||'已结束')} · 查看结算</button>`
     const note=v.phase==='sell'?'可继续出售 · 无需弃牌':v.phase==='liquidate'?'需补足 £'+(-v.players[v.turn].money):'剩 '+v.remaining+' 次行动'
     const name=active?'轮到你了':'等待 '+esc(room.players[v.turn])
-    return `<div class="bb-active" role="status">${dot(v.turn)}<strong>${name}</strong><span>${note}</span></div>`
+    return `<div class="bb-active" role="status">${dot(v.turn)}<strong>${name}</strong><span>${note}</span>${active?"":guideButton}</div>`
   }
   function redraw(){
     resolve()
@@ -333,6 +411,7 @@ export function renderTable(root,room,send){
     const b=e.target.closest('button')
     if(!b||b.disabled)return
     const d=b.dataset
+    if(d.bb==='guide')return openPanel(room,'guide',me,guideHTML())
     if(d.bb==='replay')return replayFeed(room,describeBrass,locate)
     if(d.panel)return openPanel(room,d.panel,d.seat===undefined?me:Number(d.seat))
     if(d.bb==='menu'){
@@ -349,5 +428,5 @@ export function renderTable(root,room,send){
     else if(d.bb==='reset'){undo=[];draft=fresh(v);redraw()}
   }
   redraw()
-  updateFeed({room,describe:describeBrass,locate,onReady:()=>checkSettlement(room)})
+  if(!room.tutorial)updateFeed({room,describe:describeBrass,locate,onReady:()=>checkSettlement(room)})
 }

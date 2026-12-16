@@ -279,7 +279,7 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
   for (const event of ['pointerup','pointercancel','pointerleave']) pane.addEventListener(event,endPointer)
   pane.onclick = e => {
     const btn=e.target.closest('[data-place]')
-    if (!e.detail) {
+    if (!e.detail || state.tutorial) {
       cancelTap()
       if (btn) openCountry(btn.dataset.place)
       return
@@ -297,7 +297,7 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
   }
   pane.onfocusin = e => {
     const id = e.target.dataset.place
-    if (id && e.target.matches(':focus-visible')) {
+    if (id && (state.tutorial||e.target.matches(':focus-visible'))) {
       const [x,y] = xy[id]
       move(x,y,Math.max(.85,camera.z))
     }

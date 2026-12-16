@@ -273,3 +273,12 @@ body.playing:has(.bb-expanded) .tableBar strong{display:none}
 .bb-delta span{display:inline-flex;align-items:center;gap:.3em}
 .bb-delta b{color:var(--gold)}
 .bb-last .bb-latest em{flex:none;white-space:nowrap}
+.bb-options small{white-space:nowrap;color:#ffdb9a;font-size:.95em}
+.bb-play [data-bb=guide]{background:none;color:#efd5a0}
+.bb-active [data-bb=guide],.bb-edits [data-bb=guide]{padding:0 .45em;min-height:36px;gap:3px;flex:none;border-radius:6px}
+.bb-edits [data-bb=guide]{border-color:transparent}
+@media(max-width:385px),(max-height:530px) and (orientation:landscape){
+  .bb-edits{gap:3px}
+  .bb-edits button{padding-inline:5px}
+  .bb-active [data-bb=guide] svg,.bb-edits [data-bb=guide] svg{display:none}
+}

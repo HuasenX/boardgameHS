@@ -95,3 +95,25 @@ test('对手取走我方资源即高亮，记录清空棋盘后仍可回看，�
   assert.match(result.effects.join(''),/铁 2 → 1/)
   assert.equal(result.target,true)
 })
+
+test('历史按关键词和与我有关筛选，阅读时不丢查询，退出再看新的未读行动',t=>{
+  const $=setup(t)
+  const explain=(r,room)=>({...describe(r,room),focus:r.number===2?['使用你的煤']:[]})
+  const room={...project([0,1,2]),id:'TEST06'}
+  updateFeed({room,describe:explain})
+  $('[data-feed-accept]').click()
+  replayFeed(room,explain)
+  $('[data-feed-personal]').click()
+  assert.ok($('article[data-receipt="3"]').hidden)
+  assert.ok(!$('article[data-receipt="2"]').hidden)
+  $('input').value='煤'
+  $('input').oninput()
+  assert.ok($('article[data-receipt="1"]').hidden)
+  assert.ok(!$('article[data-receipt="2"]').hidden)
+  updateFeed({room:{...project([0,1,2,1]),id:room.id},describe:explain})
+  assert.equal($('input').value,'煤')
+  assert.equal($('[data-feed-accept]').textContent,'查看新进展')
+  $('[data-feed-accept]').click()
+  assert.equal($('article').dataset.receipt,'4')
+  assert.equal($('input'),null)
+})

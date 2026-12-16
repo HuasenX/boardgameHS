@@ -87,11 +87,17 @@ function eventJob(id,actor,headline=false){
   return {type:'event',id,p:cards[id].side??actor,actor,headline}
 }
 const opJob=(p,power,opts={},id=null)=>({type:'ops',p,power,opts,id,used:0,asia:true,sea:true})
-function helpers(s,job){
+function helpers(s,job,roll){
   const f=s.flags
   const h={
     rand(n){delete s.draft;return random(n)},
-    shuffle,roll(){delete s.draft;return random(6)+1},
+    shuffle,roll(){
+      delete s.draft
+      if(!roll)return random(6)+1
+      const die=roll()
+      if(!Number.isInteger(die)||die<1||die>6)throw Error('无效的预设骰点')
+      return die
+    },
     log(text){s.log.push(text)},
     ask(seat,prompt,options){
       if(!options.length)throw Error('没有可选行动')
@@ -600,12 +606,12 @@ function runJob(s,e,h,x,p){
 }
 // A job stops at its first explicit decision. Players can close the tab at any
 // decision, including a nested event or a multi-step removal.
-function advance(s,value,p){
+function advance(s,value,p,roll){
   s.wait=null
   for(let i=0;i<250;i++){
     const e=s.queue.shift()
     if(!e)throw Error('缺少后续步骤')
-    runJob(s,e,helpers(s,e),value,p)
+    runJob(s,e,helpers(s,e,roll),value,p)
     if(s.result){endReceipt(s);s.wait=null;s.queue=[];s.phase='finished';return}
     if(s.wait){s.queue.unshift(e);return}
     value=undefined
@@ -728,7 +734,9 @@ export function view(s,p){
     prompt:s.result?s.result.reason:prompted?w.prompt:'等待'+names[1-p]+'选择'
   })
 }
-export function play(state,p,action){
+// Only the offline lesson runner supplies a roll function. It is never
+// taken from a submitted action or persisted in a room.
+export function play(state,p,action,roll){
   if(!players.includes(p)||state.result)throw Error('无法行动')
   const simultaneous=state.queue[0]?.type==='headline'&&state.wait.seat===-1&&
     state.headlines[1-p]!=null&&action?.serial===state.serial-1
@@ -785,7 +793,7 @@ export function play(state,p,action){
     if(s.queue[0].type==='ops'){
       const e=s.queue[0],mode=e.mode
       delete e.mode
-      advance(s,mode,e.p)
+      advance(s,mode,e.p,roll)
     }
   }else{
     const stage=s.queue[0]
@@ -800,13 +808,13 @@ export function play(state,p,action){
     for(let i=0;i<count;i++){
       if(i&&(s.queue[0]!==stage||stage.placing!==placing||s.wait?.seat!==p||
         !optionsFor(s,p).some(o=>o.country===x)))throw Error('本次分配已结束')
-      advance(s,x,p)
+      advance(s,x,p,roll)
     }
     if(action.operation!==undefined&&!s.result){
       const op=s.queue[0]
       if(op.type!=='ops'||op.p!==p||op.id!==selected.card||op.mode||s.wait?.seat!==p||
         !s.wait.options.some(o=>o.value===action.operation))throw Error('当前无法使用该行动方式')
-      advance(s,action.operation,p)
+      advance(s,action.operation,p,roll)
     }
     rememberPlacement(state,s,p,selected,count)
     if(s.undo&&pending)s.undo.eventChoice=true

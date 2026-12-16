@@ -211,7 +211,12 @@ const selectRooms = full => `SELECT r.id,r.game,${groupColumns},r.host_seat,r.op
   r.created_at,r.expires_at,r.status,r.version,r.revision,r.result,h.name AS host,g.name AS guest,g2.name AS guest2,g3.name AS guest3,
   ${draftColumns}
   ,CASE WHEN r.game='brass' THEN json_extract(r.state,'$.intro') END AS intro
-  ${full ? ',r.state' : ''}
+  ${full ? ',r.state' : `,CASE WHEN r.status='playing' THEN
+    CASE WHEN r.game='twilight' THEN json_extract(r.state,'$.wait.seat')
+         WHEN r.game<>'poles' THEN json_extract(r.state,'$.turn') END END AS chooser,
+    CASE WHEN r.status='playing' AND r.game='twilight' AND json_extract(r.state,'$.wait.seat')=-1 THEN
+      (json_extract(r.state,'$.headlines[0]') IS NULL)+2*(json_extract(r.state,'$.headlines[1]') IS NULL)
+    END AS choosing_mask`}
   FROM rooms r JOIN users h ON h.id=r.host_id LEFT JOIN users g ON g.id=r.guest_id
   LEFT JOIN users g2 ON g2.id=r.guest2_id LEFT JOIN users g3 ON g3.id=r.guest3_id`
 
@@ -232,6 +237,10 @@ function present(row, userId, full = false, now=Date.now()) {
   if(row.intro)data.intro=true
   if(row.capacity)Object.assign(data,{capacity:row.capacity,bots:botSeats(row)})
   if (data.result?.kind === 'timeout') data.status = 'expired'
+  // Return only this seat's duty. Never include pending cards, a draft
+  // prompt, or the submission mask in a lobby response.
+  if (!full && seat!==null && data.status==='playing' && row.chooser!=null)
+    data.myTurn=row.chooser===-1?Boolean(row.choosing_mask & (1<<seat)):seat===row.chooser
   if (full) {
     requireThat(seat !== null, 403, '请先加入房间')
     const game = games[row.game]

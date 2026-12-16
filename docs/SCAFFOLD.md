@@ -46,18 +46,19 @@ npm run dev
 
 用 `updateFeed({room,describe,onReady})` 展示当前行动。让 `describe(receipt,room)` 从回执和相应日志构造标题、轮次与影响，避免从最新局面猜测历史。首次渲染或没有未读对手行动时可立即操作，其他情况下待 `onReady` 触发后再开放按钮。历史入口调用 `replayFeed(room,describe)`，只读回看不调用 `send`。
 
-### 固定步骤教学
+### 预设对局教学
 
-每款新游戏都需要一套可重复的互动教学。示范局用固定手牌走完四轮，让玩家练习保留大牌、追平、比较点数和计算总分。教学不会加入真实房间，选择错误后可重试。替换示范规则时同步替换教学和相应的断言。
+生成器为新游戏提供固定开局、四轮实战操作和结算测试。将示范引擎、棋桌和教学一起替换。大厅入口由 `ui/extra-catalogue.js` 注册。教学运行在同源独立页面 `ui/lesson.html`，加载原游戏的 `ui/<id>.js` 与课程 `ui/learn-<id>.js`。教学页没有房间 API 客户端。棋桌收到 `room.tutorial` 时须跳过实战偏好和已读记录的读写。
 
-`ui/extra-catalogue.js` 中的 `learn:()=>import('./learn-sky-port.js')` 负责按需加载。教学文件导出以下成员。
+课程导出非空数组 `chapters`。每章提供标题 `title` 和以下成员。
 
-- `lessons` 是章节数组，每章包含 `title` 与 `steps`。每步用 `prompt` 给出一个具体任务，`hint` 说明选错的原因，`choices` 是 2–4 个短标签，`answer` 为正确选项的下标，从 0 起算。成功后用 `explain` 解释规则和变化，`before` 与 `after` 各含 2–4 对简短的指标名称与数值。
-- `scene(step,solved)` 返回自含的模拟牌桌 HTML。未解答时用 `<button type="button" data-pick="0">` 等按钮关联下方相同序号的选项，解答后移除选择按钮并显示操作后的局面。只使用固定文本、已转义的内容或数值，不插入未经处理的外部数据。公共界面处理选项、反馈、进度与返回。
+- `start()` 创建新局面，固定牌序、随机结果、执子方、陪练行动与其他决策前提。
+- `room(state)` 返回当前玩家可见的桌面数据，至少包含房间标识、席位、玩家、游戏 ID、状态、视角、日志和结果。用正式引擎生成视角。
+- `play(state,action)` 用正式引擎执行玩家提交并返回新状态。
+- `steps` 依次标注真实界面。例如 `{text:'点 1 号牌，保留大牌。',target:'[data-card="1"]',submit:true}`。只打开菜单的步骤省略 `submit`。未指定 `target` 时为观察步，可用 `focus` 标记说明对象。定位器支持 CSS 选择器或 `(doc,room)=>Element`。需要移动镜头时用 `enter(doc,room)`。需要模拟陪练或切换局面时用 `advance(state)` 返回新状态。
+- 可选导出 `recommend(view,seat)`，返回从 0 开始的推荐章节序号。用于从房间规则进入练习。
 
-如果图内已有足够大的完整操作按钮，导出 `inlineChoices=true` 即可省去重复按钮。地图小目标保留文字选项以便触摸和键盘操作。若另有选修专题，可参考 `ui/learn-twilight-cards.js` 的 `label` 和独立进度用法。教学的验收标准见[开发手册](GAME-DEVELOPMENT.md)。
-
-生成的教学测试会用固定牌序逐轮调用真实规则，核对教学展示的得分和最终结果。变更规则后，先让新教学通过相同的可复现实例，再在手机上检查所有选项都可操作。
+进度仅保存章节、步骤和完成标记。回退及刷新从章节开头重放真实按钮事件。为控件提供稳定的属性，确保目标在小屏幕可见，避免定时器、随机 AI 或服务端依赖。用 `node --test tests/new-game.test.mjs` 检查生成的实战出牌及最终分数，体验要求见[开发手册](GAME-DEVELOPMENT.md)。
 
 ### 发布前验证
 

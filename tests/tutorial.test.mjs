@@ -4,100 +4,89 @@ import {JSDOM} from 'jsdom'
 import {games} from '../games/index.mjs'
 import {tutorial,lessonLabel} from '../ui/tutorial.js'
 import {readFileSync} from 'node:fs'
+import {chapters as deck} from '../ui/learn-twilight-cards.js'
+import {cards} from '../games/ts-cards.mjs'
 
 const registry=['main.js','extra-catalogue.js'].map(f=>readFileSync(new URL('../ui/'+f,import.meta.url),'utf8')).join('\n')
-// poles is a compatibility reader for old saves, absent from the public lobby.
 for(const id of Object.keys(games).filter(k=>k!=='poles')){
-  test('可玩游戏必须有逐步教学 · '+id,async t=>{
-    assert.ok(registry.includes("import('./learn-"+id+".js')"),'Missing lesson registration')
-    const {lessons,scene,inlineChoices}=await import('../ui/learn-'+id+'.js')
-    const {window}=new JSDOM('<main></main>',{url:'https://test.invalid'})
-    window.scrollTo=()=>{}
-    Object.assign(globalThis,{window,localStorage:window.localStorage,innerHeight:650})
-    t.after(()=>{window.close();delete globalThis.window;delete globalThis.localStorage;delete globalThis.innerHeight})
-    const root=window.document.querySelector('main')
-    const q=s=>root.querySelector(s)
-    const start=()=>tutorial(root,{id,user:null,title:id,lessons,scene,inlineChoices})
-    const steps=lessons.flatMap(part=>{
-      assert.ok(part.title&&part.steps.length)
-      return part.steps
-    })
-    assert.ok(steps.length>0)
-    assert.equal(lessonLabel(id,null),'新手教学')
-    start()
-    for(const [i,step] of steps.entries()){
-      const {answer,choices,prompt,hint,explain,before,after}=step
-      assert.ok(prompt&&hint&&explain)
-      assert.ok(choices.length>1&&choices.length<=4&&Number.isInteger(answer)&&choices[answer])
-      assert.equal(new Set(choices).size,choices.length)
-      for(const list of [before,after]){
-        assert.ok(list.length>=2&&list.length<=4)
-        for(const pair of list)assert.ok(pair.length===2&&pair.every(v=>v!=null))
+  test('每款公开游戏都须接入实战教学 · '+id,async()=>{
+    assert.ok(registry.includes("import('./learn-"+id+".js')"))
+    const {chapters}=await import('../ui/learn-'+id+'.js')
+    assert.ok(chapters.length)
+    for(const c of chapters){
+      assert.ok(c.title&&c.steps.length)
+      const initial=c.room(c.start())
+      assert.equal(initial.game,id)
+      assert.ok(initial.view)
+      assert.equal(typeof c.play,'function')
+      assert.ok(c.steps.some(s=>s.target&&s.submit))
+      for(const step of c.steps){
+        assert.ok(step.text)
+        assert.ok(!('answer' in step||'choices' in step))
+        if(step.submit)assert.ok(step.target)
       }
-      assert.equal(q('.lr-prompt').textContent,prompt)
-      const original=JSON.stringify(step)
-      const stats=q('.lr-stats').innerHTML
-      const image=q('.lr-scene').innerHTML
-      assert.ok(image&&!image.includes('undefined'))
-      q('button[data-pick="'+((answer+1)%choices.length)+'"]').click()
-      assert.equal(q('.lr-feedback b').textContent,'再试一次')
-      assert.equal(q('.lr-stats').innerHTML,stats)
-      assert.equal(q('.lr-cue').dataset.pick,String(answer))
-      assert.equal(q('[data-lr=next]'),null)
-      assert.equal(q('progress').value,i)
-      q('button[data-pick="'+answer+'"]').click()
-      assert.ok(q('.lr-feedback').textContent.includes(explain))
-      assert.equal(q('progress').value,i+1)
-      assert.equal(JSON.stringify(step),original)
-      if(i===1){
-        start()
-        assert.equal(q('.lr').dataset.step,'1')
-        assert.ok(q('.lr-success'))
-        assert.equal(lessonLabel(id,'另一玩家'),'新手教学')
-      }
-      q('[data-lr=next],[data-lr=finish]').click()
     }
-    assert.ok(q('.lr-end [data-do="ai:'+id+'"]'))
-    assert.equal(lessonLabel(id,null),'复习教学')
-    q('[data-lr=repeatAll]').click()
-    assert.equal(q('.lr').dataset.step,'0')
-    assert.ok(!q('.lr-success'))
   })
 }
 
-test('冷战逐张练牌 · 对应全部 110 张牌，顺序练习与按牌号复习独立于基础进度',async t=>{
-  const {cards}=await import('../games/ts-cards.mjs')
-  const module=await import('../ui/learn-twilight-cards.js')
-  const {window}=new JSDOM('<main></main>',{url:'https://test.invalid'})
-  window.scrollTo=()=>{}
-  Object.assign(globalThis,{window,localStorage:window.localStorage,innerHeight:650})
-  t.after(()=>{window.close();delete globalThis.window;delete globalThis.localStorage;delete globalThis.innerHeight})
-  const root=window.document.querySelector('main')
-  const q=s=>root.querySelector(s)
-  const start=()=>tutorial(root,{id:'twilight',course:'twilight/cards',title:'冷战热斗',...module})
-  start()
-  const steps=module.lessons.flatMap(l=>l.steps)
-  assert.equal(steps.length,110)
-  const jump=q('.lr-jump')
-  jump.value='109'
-  jump.dispatchEvent(new window.Event('change',{bubbles:true}))
-  assert.equal(q('.lr').dataset.step,'109')
-  q('[data-pick="'+steps[109].answer+'"]').click()
-  assert.equal(q('[data-lr=finish]'),null)
-  q('[data-lr=next]').click()
-  for(const [i,s] of steps.entries()){
-    const c=cards[i+1]
-    assert.ok(s.label.startsWith('#'+c.id+'　'+c.name))
-    assert.equal(s.explain,c.text)
-    assert.equal(new Set(s.choices).size,2)
-    assert.equal(q('.lr-prompt').textContent,s.prompt)
-    q('[data-pick="'+(1-s.answer)+'"]').click()
-    assert.ok(q('.lr-feedback').textContent.includes(s.hint))
-    q('[data-pick="'+s.answer+'"]').click()
-    assert.ok(q('.lr-success').textContent.includes(c.text))
-    if(i===105){start();assert.equal(q('.lr-jump').value,'105')}
-    q('[data-lr=next],[data-lr=finish]').click()
+test('110 张独立演练均可从手牌打出、结算，重新演练时公开结果一致',()=>{
+  assert.equal(deck.length,110)
+  for(const [i,c] of deck.entries()){
+    const id=i+1
+    assert.equal(c.title,'#'+id+'　'+cards[id].name)
+    const run=()=>{
+      const initial=c.start(),before=c.room(initial)
+      assert.ok(before.view.options.some(o=>o.value===c.example[0].value),c.title)
+      const result=c.room(c.example.reduce(c.play,initial))
+      const r=result.view.receipts.find(x=>x.number>initial.read&&x.card===id)
+      assert.ok(r,c.title)
+      if(id===6)assert.equal(result.view.china,1)
+      if(id===100)assert.equal(result.result.winner,0)
+      if(id===106)assert.ok(result.view.flags[106])
+      return result.logs.slice(before.logs.length)
+    }
+    assert.deepEqual(run(),run(),c.title)
   }
-  assert.ok(q('.lr-end [data-do="ai:twilight"]'))
-  assert.equal(lessonLabel('twilight'),'新手教学')
+})
+
+test('引导器按账号恢复章节及按钮步骤，独立练习不写进度',async t=>{
+  const {window:w}=new JSDOM('<main></main>',{url:'https://example.test'})
+  Object.assign(globalThis,{localStorage:w.localStorage,Option:w.Option})
+  t.after(()=>{w.close();delete globalThis.localStorage;delete globalThis.Option})
+  let replay,handlers,closed=false
+  const root=w.document.querySelector('main')
+  const q=s=>root.querySelector(s)
+  const parts=[0,1].map(()=>({title:'开局',steps:[{text:'点棋盘',target:'button'},{text:'查看落子'}]}))
+  async function begin(practice){
+    tutorial(root,{id:'gomoku',title:'五子棋',practice})
+    const frame=q('iframe')
+    frame.contentWindow.lessonTable=async(id,cards,callbacks)=>{
+      handlers=callbacks
+      return {chapters:parts,load:async(c,i,restart)=>{replay=[parts.indexOf(c),i,restart]},proceed:callbacks.next}
+    }
+    await frame.onload()
+    assert.equal(q('.lr').dataset.ready,'yes')
+  }
+  const next=async()=>{handlers.next();await Promise.resolve()}
+  await begin()
+  assert.equal(lessonLabel('gomoku'),'新手教学')
+  assert.ok(q('[data-lr=next]').hidden)
+  await next()
+  assert.deepEqual(replay,[0,1,false])
+  assert.equal(lessonLabel('gomoku'),'继续教学')
+  assert.equal(lessonLabel('gomoku','其他账号'),'新手教学')
+  await begin()
+  assert.deepEqual(replay,[0,1,true])
+  q('[data-lr=prev]').click()
+  await Promise.resolve()
+  assert.deepEqual(replay,[0,0,true])
+  await begin({index:1,close(){closed=true}})
+  assert.deepEqual(replay,[1,0,true])
+  await next();await next()
+  assert.ok(closed)
+  await begin()
+  assert.deepEqual(replay,[0,0,true])
+  for(let i=0;i<4;i++)await next()
+  assert.ok(q('.lr-end [data-do="ai:gomoku"]'))
+  assert.equal(lessonLabel('gomoku'),'复习教学')
 })

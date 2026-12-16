@@ -1,6 +1,6 @@
 import {mapBoard,wireMap,detailsCountry,navigatorMap,legend} from './ts-map.js'
 import {tracks,scoresHTML} from './ts-tracks.js'
-import {linkCards,feedback,cardPreview} from './ts-feedback.js'
+import {linkCards,feedback,cardPreview,readingPosition} from './ts-feedback.js'
 import {countries,score} from '../games/ts-map.mjs'
 import {effectInfo} from './ts-effects.js'
 import {cards} from '../games/ts-cards.mjs'
@@ -135,6 +135,11 @@ function history(room,full=false) {
   const logs = [...room.logs].reverse()
   return `<ol class="ts-logs">${(full?logs:logs.slice(0,14)).map((line,i)=>`<li${line.startsWith('触发《')?' class="ts-effect-log"':''}><small>${logs.length-i}</small><span>${linkCards(line)}</span></li>`).join('') || '<li>对局开始</li>'}</ol>`
 }
+function replayButtons(v) {
+  if(!v.receipts?.length)return ''
+  return '<div class="ts-replay-tools">'+tag('上次结算','data-replay','ts-replay')+
+    tag('结算回放 · '+v.receipts.length,'data-replay-all','ts-replay')+'</div>'
+}
 function sidebar(room,targets) {
   return `<aside class="ts-sidebar">
     <div class="ts-intelligence">${intelligence(room.view)}</div>
@@ -145,7 +150,7 @@ function sidebar(room,targets) {
         ${tag(icon('layers')+'牌库与进度','data-info="piles"')}
       </div>
     </div>
-    ${room.view.receipts?.length?tag('上次结算','data-replay','ts-replay'):''}
+    ${replayButtons(room.view)}
     ${history(room)}
   </aside>`
 }
@@ -181,7 +186,7 @@ function coupOutlook(option,id,v){
   return `<p class="ts-coup-outlook">政变 · ${c.power} 点${mod} · ${def}<br>${c.fatal?'<strong>警告：此次政变将导致落败</strong>':chance}</p>`
 }
 
-function detailsCard(id,v,tooltip=false) {
+function detailsCard(id,v,tooltip=false,practice=false) {
   const c = cards[id]
   const text=id===6&&v.civilWar?c.text.replace('苏联开局持有。','苏联在中国内战格投入 3 点后取得。'):c.text
   const adjusted = v.handOps?.[id]
@@ -197,6 +202,7 @@ function detailsCard(id,v,tooltip=false) {
     <p>${tooltip?esc(text):linkCards(text,true)}</p>
     ${v.civilWar&&v.china==null&&[11,31,35,58,71,76].includes(id)?'<p class="ts-outlook">中国内战尚未结束 · '+({11:'苏联掷骰再减 1',31:'苏联不能执行此事件',35:'美国不能执行此事件',58:'苏联不能执行此事件',71:'按美国持有中国牌处理',76:'按美国持有中国牌处理'})[id]+'</p>':''}
     ${c.star?'<small>* 事件发生后移出游戏</small>':''}
+    ${practice?tag('练这张牌','data-do="drillCard:twilight:'+id+'"','ts-drill'):''}
   </div>`
 }
 
@@ -236,12 +242,13 @@ export const rulesHTML = `<p><b>目标</b>　先取得 20 点净胜利点，或�
   <p><b>DEFCON</b>　降至 4 时，欧洲禁止政变与调整阵营。降至 3 时再禁止亚洲，降至 2 时再禁止中东。回合结束时军事行动低于 DEFCON 的一方按差额扣分。</p>
   <p><b>计分</b>　至少控制一个国家才有存在。支配需要控制更多国家、更多战场国，并控制至少一个普通国家。控制区域需要控制全部战场国和更多国家。每控制一个战场国、每控制一个与对方本土相邻的国家，通常各另得 1 分。</p>`
 
-const guide = `<h2>地图与规则速查</h2>${legend()}<p>点顶部地区名可高亮并放大，支持多选，再点一次取消。「全部」恢复全图。单击国家查看或操作。双击地图放大该区域，再次双击返回原视野。可拖动地图，用滚轮或双指缩放。桌面小地图的白框是当前视野，金色点是可选国家。</p><p>点击「房间」展开大厅与规则，点击「太空」查看竞赛轨道。手牌可随时展开或收起。欧洲和亚洲可整组选取，也可单独切换子区。芬兰、奥地利同时属于东欧和西欧。点击「区域计分」或胜利点查看计分明细。金色边框代表可选国家，右上角数字为稳定度，红底白字表示战场国。下方红色为苏联影响力，蓝色为美国影响力，实心色块代表控制。</p>
+const guide = `<h2>地图与规则速查</h2>${tag('当前阶段练习','data-do="drill:twilight"','ts-drill')}${legend()}<p>点顶部地区名可高亮并放大，支持多选，再点一次取消。「全部」恢复全图。单击国家查看或操作。双击地图放大该区域，再次双击返回原视野。可拖动地图，用滚轮或双指缩放。桌面小地图的白框是当前视野，金色点是可选国家。</p><p>点击「房间」展开大厅与规则，点击「太空」查看竞赛轨道。手牌可随时展开或收起。欧洲和亚洲可整组选取，也可单独切换子区。芬兰、奥地利同时属于东欧和西欧。点击「区域计分」或胜利点查看计分明细。金色边框代表可选国家，右上角数字为稳定度，红底白字表示战场国。下方红色为苏联影响力，蓝色为美国影响力，实心色块代表控制。</p>
   <p>鼠标悬停在牌名或手牌上可预览效果，触屏长按可预览，松手收起。点击手牌直接选择行动，再点地图上的国家操作。若先结算对方事件，先阅读中央的事件结果，确认后在地图下方选择行动。每次操作都会保存。出牌后若仍在做私人选择，可收回手牌。掷骰、查看隐藏信息、交给对方响应或完成出牌后锁定。卡牌说明与一般规则冲突时，以卡牌说明为准。</p>${rulesHTML}`
 
 let state = null
 export function disposeTable() {
   clearTimeout(state?.flashTimer)
+  state?.cancelResume?.()
   state?.disposeMap?.()
   state?.hideHover?.()
   state?.clearPanel?.()
@@ -250,11 +257,13 @@ export function disposeTable() {
 }
 
 export function renderTable(root,room,send) {
-  if (state?.key !== room.id+':'+room.seat) {
+  if (state?.key !== room.id+':'+room.seat || state.createdAt!==room.createdAt || (room.tutorial&&!state.dialog?.isConnected)) {
     disposeTable()
-    state = {key:room.id+':'+room.seat,scroll:0}
+    state = {key:room.id+':'+room.seat,createdAt:room.createdAt,tutorial:room.tutorial,scroll:0}
   }
   const local = state
+  local.cancelResume?.()
+  const reading=readingPosition(local.dialog)
   // While both players are choosing headlines, a remote submission can
   // arrive before the local selection is confirmed. Keep that card open.
   const pendingCard = local.dialog?.open && !local.dialog.hasAttribute('aria-busy') &&
@@ -323,7 +332,7 @@ export function renderTable(root,room,send) {
     button.onclick=()=>setOpen(!local[key])
   }
   fan.onscroll = () => { if (!fan.hidden) local.scroll=fan.scrollLeft }
-  const hideHover=cardPreview(next,dialog,(id,effect)=>effect?effectPreview(id,v):detailsCard(id,v,true))
+  const hideHover=room.tutorial?()=>{}:cardPreview(next,dialog,(id,effect)=>effect?effectPreview(id,v):detailsCard(id,v,true))
   local.hideHover=hideHover
   // Card menus are non-modal, so another card can be picked in one click.
   // Dice rolls and settlement confirmations stay in modal dialogs.
@@ -368,6 +377,7 @@ export function renderTable(root,room,send) {
         ${entries ? `<p class="ts-query">${esc(v.prompt)}</p><div class="ts-opts">${entries}</div>` : ''}
         <p class="ts-error" role="alert" hidden></p>
       </div>`
+    if(room.tutorial)dialog.querySelectorAll('[data-do]').forEach(button=>button.remove())
     if(source){
       anchor=source
       dialog.classList.add(kind)
@@ -443,7 +453,8 @@ export function renderTable(root,room,send) {
   }
   function openCard(id,source) {
     const card=source?.closest('.ts-fan [data-card]') || (!source&&fan.querySelector('[data-card="'+id+'"]'))
-    modal(detailsCard(id,v),cardActions(id,options,v),card,card?'ts-hand-menu':'')
+    const actions=cardActions(id,options,v)
+    modal(detailsCard(id,v,false,!actions),actions,card,card?'ts-hand-menu':'')
     if (v.selectingHeadline && usable.has(id)) dialog.dataset.headline = String(id)
   }
   async function commit(value,count=1,operation) {
@@ -471,7 +482,7 @@ export function renderTable(root,room,send) {
     const prompt=next.querySelector('.ts-prompt')
     prompt.classList.add('ts-ready')
     prompt.querySelector('.ts-commands .ts-option')?.focus({preventScroll:true})
-  })
+  },reading)
   dialog.oncancel ??= e => {if (dialog.hasAttribute('aria-busy')) e.preventDefault()}
   next.onclick = e => {
     if (dialog.hasAttribute('aria-busy')) return
@@ -483,13 +494,14 @@ export function renderTable(root,room,send) {
     if (d.slide) fan.scrollBy({left:(fan.clientWidth*.8)*Number(d.slide),behavior:'smooth'})
     if (d.country) openCountry(d.country,btn.closest('.ts-quick')?btn:null)
     if (d.card) openCard(+d.card,btn)
-    if (d.readCard) modal(detailsCard(+d.readCard,v))
+    if (d.readCard) modal(detailsCard(+d.readCard,v,false,true))
+    if ('replayAll' in d) replay('all')
     if ('replay' in d) replay(v.receipts.at(-1).number)
     if ('replayEvent' in d) replay('event')
     if ('undo' in d) commit('undo')
     if ('retract' in d) commit('retract')
     if (d.info==='scores') openScores()
-    if (d.info==='logs') modal('<h2>行动记录</h2>'+(v.receipts?.length?tag('回看上次结算','data-replay','ts-cardlink'):'')+history(room,true))
+    if (d.info==='logs') modal('<h2>行动记录</h2>'+replayButtons(v)+history(room,true))
     if (d.info==='targets') modal('<h2>可选目标 · '+targets.length+'</h2><div class="ts-candidates ts-targets">'+
       targets.map(id=>tag(esc(id==='china'?'中国内战':countries[id].name),`data-country="${id}"`)).join('')+'</div>')
     if (d.info==='piles') modal(piles(v))
@@ -501,6 +513,10 @@ export function renderTable(root,room,send) {
       else commit(o.value)
     }
     if (d.commit!=null) commit(options[+d.commit].value,Number(d.count||1),d.operation)
+  }
+  if(room.tutorial){
+    next.querySelectorAll('[data-do]').forEach(button=>button.remove())
+    next.classList.add('ts-lesson')
   }
   wireMap(next,local,targets,openCountry,openScores)
   if (!dialog.open && v.selectingHeadline && usable.has(pendingCard)) openCard(pendingCard)

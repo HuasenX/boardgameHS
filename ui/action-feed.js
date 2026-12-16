@@ -58,10 +58,11 @@ function card(item,{room,describe,locate}){
 }
 function finish(state){
   if(state!==current)return
-  const {key,items,history,onReady}=state
+  const {key,items,history,onReady,pending}=state
   if(!history)acknowledge(key,items.at(-1).number)
   disposeFeed()
-  if(!history)onReady?.()
+  if(pending)updateFeed(pending)
+  else if(!history)onReady?.()
 }
 function present(options,items,history=false){
   const {room}=options,key=keyOf(room)
@@ -78,13 +79,47 @@ function present(options,items,history=false){
   const state=current={...options,dialog,key,items,history}
   const myTurn=room.view.turn===room.seat&&room.status==='playing'
   const ready=history?'返回牌桌':room.status!=='playing'?'继续查看结果':myTurn?'知道了，轮到我了':'知道了'
+  const filters=history?`<div class="af-search">
+    <input type="search" placeholder="搜索地点、行动或玩家" aria-label="搜索行动回放" maxlength="60">
+    <button type="button" data-feed-personal aria-pressed="false">与我有关</button>
+    </div>`:''
   const heading=history?'行动回放':'本次行动'
   dialog.id='action-feed'
   dialog.setAttribute('aria-labelledby','af-title')
+  const next=!history&&!myTurn&&room.status==='playing'?room.players[room.view.turn]:null
   dialog.innerHTML=`<header><h2 id="af-title">${heading}</h2><span aria-live="polite">${items.length} 条 · ${history?'最新在前':'按行动顺序'}</span>
-    ${oldCount&&oldCount<items.length?'<button data-feed-new>新增 '+(items.length-oldCount)+' 条 ↓</button>':''}</header>
+    ${oldCount&&oldCount<items.length?'<button data-feed-new>新增 '+(items.length-oldCount)+' 条 ↓</button>':''}</header>${filters}
     <div class="af-list" tabindex="0" aria-label="行动及影响">${items.map(i=>card(i,state)).join('')}</div>
-    <footer><button data-feed-accept>${ready}</button></footer>`
+    <footer><button data-feed-accept autofocus>${ready}${next?' · 等待 '+esc(next):''}</button></footer>`
+  if(history){
+    const input=dialog.querySelector('input')
+    const personal=dialog.querySelector('[data-feed-personal]')
+    const list=dialog.querySelector('.af-list')
+    const rows=Array.from(list.children,(node,i)=>({node,
+      related:items[i].actor===room.seat||!!node.querySelector('.af-focus'),
+      text:node.textContent.toLowerCase()}))
+    const empty=document.createElement('p')
+    empty.textContent='没有匹配的行动，试试其他关键词或取消筛选。'
+    empty.hidden=true
+    list.append(empty)
+    function filter(){
+      const q=input.value.trim().toLowerCase()
+      const mine=personal.getAttribute('aria-pressed')==='true'
+      let count=0
+      for(const row of rows){
+        row.node.hidden=(mine&&!row.related)||!row.text.includes(q)
+        if(!row.node.hidden)count++
+      }
+      empty.hidden=!!count
+      dialog.querySelector('header span').textContent=count+' / '+rows.length+' 条'
+      list.scrollTop=0
+    }
+    input.oninput=filter
+    personal.onclick=()=>{
+      personal.setAttribute('aria-pressed',String(personal.getAttribute('aria-pressed')!=='true'))
+      filter()
+    }
+  }
   dialog.oncancel=e=>{e.preventDefault();finish(state)}
   dialog.onclick=e=>{
     const button=e.target.closest('button')
@@ -121,9 +156,18 @@ function present(options,items,history=false){
 }
 export function updateFeed(options){
   const {room,describe,onReady}=options,key=keyOf(room)
+  if(room.tutorial){onReady?.();return}
   // Avoid covering a settlement or another modal, and never place the
   // board behind a second modal while a receipt is being located.
   cancelDeferred()
+  if(current?.history&&current.key===key&&current.dialog.open){
+    // Keep the historical position and filters intact. The board behind it
+    // has been re-rendered, so use the new locator when the player goes back.
+    current.pending=options
+    current.locate=options.locate
+    current.dialog.querySelector('[data-feed-accept]').textContent='查看新进展'
+    return
+  }
   const other=document.querySelector('dialog[open]:not(#action-feed)')
   if(other){
     deferred={node:other,listener:()=>updateFeed(options)}

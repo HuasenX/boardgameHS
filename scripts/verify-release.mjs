@@ -27,7 +27,9 @@ try{
   const me=await get('/api/me','application\/json')
   assert.match(me.headers.get('cache-control'),/no-store/)
   assert.deepEqual(await me.json(),{user:null})
-  const files=['/ui/main.js','/ui/learn-classic.js','/ui/learn-twilight-cards.js','/ui/extra-catalogue.js','/ui/tutorial.js','/ui/action-feed.js','/ui/brass-feedback.js',
+  assert.equal(await (await get('/ui/lesson.html','text/html')).text(),readFileSync(new URL('../ui/lesson.html',import.meta.url),'utf8'))
+  const files=['/ui/main.js','/ui/lesson-table.js','/ui/table-practice.js','/ui/room-sync.js','/ui/ts-feedback.js',
+    '/ui/ts.js','/ui/brass.js','/ui/brass-panels.js','/ui/classic.js','/ui/learn-classic.js','/ui/learn-twilight-cards.js','/ui/extra-catalogue.js','/ui/tutorial.js','/ui/action-feed.js','/ui/brass-feedback.js',
     ...Object.keys(games).filter(id=>id!=='poles').map(id=>'/ui/learn-'+id+'.js')]
   for(const path of files){
     const code=await (await get(path,'javascript')).text()
@@ -36,7 +38,7 @@ try{
   }
   for(const path of ['/ui/tutorial.css','/ui/action-feed.css']){
     assert.ok(index.includes(path))
-    await get(path,'text/css')
+    assert.equal(await (await get(path,'text/css')).text(),readFileSync(new URL('..'+path,import.meta.url),'utf8'))
   }
   if(!origin){
     const bytes=gzipSync(readFileSync(artifact)).length

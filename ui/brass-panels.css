@@ -55,3 +55,14 @@
 @media(max-height:530px){.bb-game .bb-card em img{display:none}}
 
 #brass-ledger .bp-intro :is(.bp-columns,summary){grid-template-columns:minmax(0,2.4fr) repeat(5,minmax(2.1em,1fr))}
+#brass-ledger:has(.bp-guide){width:min(580px,96vw)}
+.bp-guide>div{background:#e5eadc;color:#204b43;border-radius:8px;padding:10px 12px;line-height:1.65}
+.bp-guide section{display:grid;grid-template-columns:auto 1fr auto;gap:0 12px;align-items:center;padding:8px 0;border-bottom:1px solid #e1d6bf}
+.bp-guide section span{font-weight:600;color:#225c52}
+.bp-guide section.bp-locked span{color:#984421}
+.bp-guide section button{color:#165145;font-weight:600;border-radius:6px;background:#e4ebdf;min-height:44px;padding:0 10px}
+.bp-guide section button:hover{background:#cddfd2}
+#brass-ledger .bp-guide section p{grid-column:1/-1;margin:4px 0;color:#534b3d}
+#brass-ledger .bp-guide summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px;color:#194c46;font-weight:700}
+.bp-guide summary::before{content:"＋"}
+.bp-guide details[open] summary::before{content:"−"}

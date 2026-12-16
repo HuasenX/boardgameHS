@@ -243,3 +243,7 @@ input[type=radio]{accent-color:var(--green);width:18px;height:18px;margin:0}
   .groupInvite .subtle{font-size:1.07rem}
   .cardInfo .meta{gap:9px;font-size:.84rem}
 }
+
+.entry.is-next{border-color:#8bb7a3;box-shadow:inset 4px 0 #146d58}
+.entry.is-next .tag{background:#12604e;color:white}
+@media(max-width:540px){.entry b{font-size:1rem}.entry .tag{display:inline-block;white-space:nowrap}}

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {lessons,scene} from '../ui/learn-__ID__.js'
+import {chapters} from '../ui/learn-__ID__.js'
 import {create,view,play,bot,result,logs} from '../games/__ID__.mjs'
 
 test('__TITLE__ · 隐藏手牌、拒绝越权和重复行动',()=>{
@@ -51,24 +51,17 @@ for(const n of [2,3,4]){
   })
 }
 
-test('__TITLE__ · 教学中四轮牌序、选项和结算与规则一致',()=>{
-  let state=create()
-  state.players[0].hand=[1,3,5,6]
-  state.players[1].hand=[2,3,4,6]
-  const scores=()=>state.players.map(p=>String(p.score))
-  for(const step of lessons[0].steps){
-    assert.ok(step.prompt&&step.hint&&step.explain)
-    assert.ok(step.choices.length>=2&&step.choices.length<=4)
-    assert.ok(Number.isInteger(step.answer)&&step.choices[step.answer])
-    assert.match(scene(step,false),new RegExp('data-pick="'+step.answer+'"'))
-    assert.doesNotMatch(scene(step,true),/data-pick=/)
-    assert.equal(step.round,state.round)
-    assert.deepEqual(step.before.map(pair=>pair[1]),scores())
-    assert.deepEqual([...step.hand].sort(),state.players[0].hand)
-    const cards=[step.hand[step.tally?0:step.answer],step.opponent]
-    for(let i=0;i<2;i++)state=play(state,state.turn,{serial:state.serial,card:cards[state.turn]})
-    assert.deepEqual(step.after.map(pair=>pair[1]),scores())
+test('__TITLE__ · 引导对局使用实战规则完成四轮',()=>{
+  const chapter=chapters[0]
+  let s=chapter.start()
+  for(const step of chapter.steps){
+    if(step.submit){
+      const card=Number(step.target.match(/\d+/)[0])
+      assert.ok(chapter.room(s).view.legal.includes(card))
+      s=chapter.play(s,{card,serial:s.serial})
+    }
+    if(step.advance)s=step.advance(s)
   }
-  assert.equal(result(state).winner,0)
-  assert.equal(lessons[0].steps.at(-1).choices[lessons[0].steps.at(-1).answer],'我获胜')
+  assert.equal(result(s).winner,0)
+  assert.deepEqual(s.players.map(p=>p.score),[9,7])
 })

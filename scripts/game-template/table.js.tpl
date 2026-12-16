@@ -38,15 +38,16 @@ export function renderTable(root,room,send){
   const heading=one('h2'),hand=one('.hand'),error=one('[role=alert]')
   const enable=()=>{for(const b of hand.children)b.disabled=!canPlay}
   v.players.forEach((p,i)=>{
-    const panel=document.createElement('article')
+    const panel=root.ownerDocument.createElement('article')
     if(!result&&v.turn===i)panel.className='active'
     panel.innerHTML='<b></b><strong>★ '+p.score+'</strong><span>出牌 '+(p.played??'—')+'　余 '+p.count+'</span>'
     panel.querySelector('b').textContent=(i+1)+' · '+room.players[i]+(i===seat?'（我）':'')
     one('.crew').append(panel)
   })
   for(const card of v.hand){
-    const b=document.createElement('button')
+    const b=root.ownerDocument.createElement('button')
     b.type='button'
+    b.dataset.card=card
     b.textContent=card
     b.disabled=true
     b.onclick=async()=>{
@@ -58,7 +59,7 @@ export function renderTable(root,room,send){
     hand.append(b)
   }
   for(const line of room.logs){
-    const li=document.createElement('li')
+    const li=root.ownerDocument.createElement('li')
     li.textContent=line
     one('ol').append(li)
   }

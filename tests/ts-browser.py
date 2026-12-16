@@ -196,7 +196,9 @@ def run(browser,name,w,h,touch):
         shot('hand')
         press('.ts-fan [data-card="8"]')
         press('[data-commit]')
-        for _ in range(2):press('[data-ack]')
+        page.locator('[data-ack]').wait_for()
+        assert page.locator('dialog .ts-receipt').count()==2
+        press('[data-ack]')
         press('.ts-fan [data-card="7"]')
         shot('card')
         press('[data-operation=influence]')
@@ -215,7 +217,9 @@ def run(browser,name,w,h,touch):
             assert not page.locator('[data-event-ack]').count()
             other=context.new_page()
             other.goto('https://board.test/?us#room/TEST01')
-            for _ in range(2):other.locator('[data-ack]').click()
+            other.locator('[data-ack]').wait_for()
+            assert other.locator('dialog .ts-receipt').count()==2
+            other.locator('[data-ack]').click()
             other.locator('[data-area=east]').click()
             other.locator('[data-place=romania]').click()
             other.locator('dialog.ts-country-menu').wait_for()
@@ -259,7 +263,9 @@ def preview_cards(browser,name,w,h,touch):
     context.route('**/*',assets)
     page=context.new_page()
     page.goto('https://board.test/?salt#room/TEST01')
-    for _ in range(2):page.locator('[data-ack]').click()
+    page.locator('[data-ack]').wait_for()
+    assert page.locator('dialog .ts-receipt').count()==2
+    page.locator('[data-ack]').click()
     tip=page.locator('.ts-hover-card')
     session=context.new_cdp_session(page) if touch else None
     def inspect(selector,title):
@@ -312,7 +318,9 @@ def preview_cards(browser,name,w,h,touch):
     assert '社会主义政府' in page.locator('dialog .ts-detailcard').inner_text()
     assert page.locator('dialog [data-commit]').count()==1
     page.goto('https://board.test/?norad#room/TEST01')
-    for _ in range(2):page.locator('[data-ack]').click()
+    page.locator('[data-ack]').wait_for()
+    assert page.locator('dialog .ts-receipt').count()==2
+    page.locator('[data-ack]').click()
     page.locator('.ts-turn-info:has-text("北美防空司令部")').wait_for()
     if touch:
         page.locator('.ts-compact-tool[data-alert]').tap()

@@ -4,7 +4,7 @@ import {tally,ranking,cardName,price} from '../games/brass.mjs'
 import {icon,colors} from './brass-board.js'
 
 const esc=text=>String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-const title={gallery:'规则书图鉴',mat:'玩家板',scores:'计分',market:'市场',logs:'行动记录'}
+const title={guide:'行动指引',gallery:'规则书图鉴',mat:'玩家板',scores:'计分',market:'市场',logs:'行动记录'}
 const roman=['','Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ','Ⅶ','Ⅷ']
 const bonus={cash:'获得 £5',vp3:'获得 3 分',vp4:'获得 4 分',income:'收入前进 2 格',develop:'免费研发 1 块'}
 const label=(r,i)=>'<span class="bp-person"><b style="background:'+colors[i]+'">'+(i+1)+'</b>'+esc(r.players[i])+'</span>'
@@ -91,19 +91,24 @@ let active,seen=new Set()
 function close(){
   if(active){active.dlg.close();active.dlg.remove();active=null}
 }
-function show(room,kind,seat,headline=''){
+function show(room,kind,seat,headline='',guide=''){
   close()
   const dlg=document.createElement('dialog')
   dlg.id='brass-ledger'
   dlg.setAttribute('aria-labelledby','bp-title')
   active={room,dlg,kind,seat,headline}
-  const body=kind==='gallery'?gallery():kind==='mat'?mat(room,seat):kind==='market'?market(room):kind==='logs'?logBook(room):scores(room,headline)
+  const body=kind==='guide'?guide:kind==='gallery'?gallery():kind==='mat'?mat(room,seat):kind==='market'?market(room):kind==='logs'?logBook(room):scores(room,headline)
   dlg.innerHTML=`<div class="bp-head"><h2 id="bp-title">${headline||title[kind]}</h2>
     <button data-bp="close" aria-label="关闭">×</button></div>
     <div class="bp-body">${body}</div>${headline?'<button class="bp-confirm" data-bp="accept">'+(room.status==='playing'?'继续铁路时代':'知道了')+'</button>':''}`
   dlg.onclick=e=>{
     const k=e.target.closest('[data-bp]')?.dataset.bp
-    if(k==='close'||k==='accept')close()
+    if(k==='accept'){
+      const key=settlementKey(room)
+      seen.add(key)
+      try{localStorage.setItem(key,'1')}catch{}
+      close()
+    }else if(k==='close')close()
     else if(k==='history'){
       close()
       document.querySelector('.bb-last[data-bb=replay]')?.click()
@@ -121,20 +126,23 @@ function show(room,kind,seat,headline=''){
   dlg.showModal()
 }
 if(typeof window!=='undefined')window.addEventListener('hashchange',close)
-export function openPanel(room,kind,seat=room.seat){
-  show(room,kind,Number.isInteger(seat)?seat:room.seat)
+export function openPanel(room,kind,seat=room.seat,guide=''){
+  show(room,kind,Number.isInteger(seat)?seat:room.seat,'',guide)
 }
+const settlementKey=r=>['brass-result-v2',r.id,r.createdAt,r.seat,r.view.settlements.length,r.status].join(':')
 export function checkSettlement(room){
-  const key=room.id+'-'+room.createdAt+'-'+room.seat+'-'+room.view.settlements.length+'-'+room.status
-  if((room.view.settlements.length||room.result)&&!seen.has(key)){
-    seen.add(key)
-    try{
-      if(sessionStorage.getItem('brass-'+key))return
-      sessionStorage.setItem('brass-'+key,'1')
-    }catch{}
+  const key=settlementKey(room)
+  // Opening a report is not acknowledgement. An interrupted review must
+  // reappear after reload, without interrupting later turns after acceptance.
+  const hasResult=room.view.settlements.length||room.result
+  if(hasResult&&!seen.has(key)){
+    try{if(localStorage.getItem(key))seen.add(key)}catch{}
+  }
+  if(hasResult&&!seen.has(key)){
+    if(active?.headline&&settlementKey(active.room)===key)return
     show(room,'scores',room.seat,room.result?'终局结算':'运河时代结算')
   }else if(active?.kind==='gallery'){active.room=room}
-  else if(active&&active.room.version!==room.version){
+  else if(active&&active.kind!=='guide'&&active.room.version!==room.version){
     const {dlg,kind,seat,headline}=active
     const top=dlg.querySelector('.bp-body').scrollTop
     show(room,kind,seat,headline)

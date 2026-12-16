@@ -117,3 +117,28 @@
 .ts-modal .ts-special > span {color:#665840}
 .ts-sidebar .ts-logs li.ts-effect-log {color:#ffdb91}
 .ts-modal .ts-logs li.ts-effect-log {color:#794409}
+
+/* The board and compact activity panel share the same replay controls. */
+.ts-replay-tools {display:flex;gap:8px;flex-wrap:wrap}
+.ts-modal .ts-replay {color:#704118;min-height:44px}
+.ts-modal .ts-drill {display:block;background:#e3d8bf;border-radius:8px;color:#244955;padding:7px 14px;min-height:44px;margin-top:12px;font-weight:650}
+.ts-summary {color:#685837;font-weight:700;font-size:.94rem;padding:0 32px 12px 0}
+.ts-receipt+.ts-receipt {margin-top:18px;padding-top:14px;border-top:2px solid #ab9165}
+.ts-modal .ts-how {margin:4px 0;color:#625337;font-size:.94rem}
+.ts-modal .ts-fold-card summary {padding:10px 0;margin:0;color:#784019}
+.ts-my-impact {background:#dceae4;color:#184039;border-left:3px solid #226356;padding:8px 10px;border-radius:4px;margin:9px 0;font-size:.94rem}
+.ts-my-impact b {margin-right:8px}
+.ts-modal [data-receipt] {border-top:1px solid #d2c3a7;margin-top:10px}
+.ts-modal [data-receipt] summary {margin:0;padding:10px 0;line-height:1.7;color:#244955}
+.ts-modal [data-receipt] summary small {display:inline-block;color:#615844;min-width:calc(100% - 1.4em)}
+.ts-modal [data-receipt] .ts-receipt {padding:0 10px 9px;background:#fffaf0;border-radius:7px}
+.ts-modal [data-receipt] .ts-receipt h2 {display:none}
+.ts-modal [data-reading] {overflow-wrap:anywhere}
+.ts-modal .ts-receipt .ts-play-face {margin-top:8px}
+@media(max-width:480px),(max-height:480px){
+  .ts-modal .ts-receipt h2 {font-size:1.07rem}
+  .ts-result-stats {margin:6px 0}
+  .ts-result-stats b {padding:5px 7px}
+  .ts-report-lines>div {font-size:.91rem;padding:4px 0}
+  .ts-receipt+.ts-receipt {margin-top:11px;padding-top:10px}
+}

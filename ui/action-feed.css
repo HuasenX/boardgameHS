@@ -37,3 +37,10 @@
   #action-feed summary{padding:9px 0}
   #action-toast{top:12%;padding:6px 10px;font-size:13px}
 }
+
+#action-feed .af-search{display:flex;align-items:center;gap:8px;flex:none;padding:8px 12px 0}
+#action-feed .af-search input{min-width:0;flex:1;padding:8px 10px;margin:0;min-height:44px;font-size:16px}
+#action-feed .af-search button{flex:none;min-height:44px;border-radius:8px;background:#fffdf6;color:#13524c;border:1px solid #acc6bd;padding:5px 8px}
+#action-feed .af-search button[aria-pressed=true]{background:#174a45;color:white}
+#action-feed [data-feed-accept]{overflow-wrap:anywhere}
+@media(max-height:450px){#action-feed .af-search{padding:4px 8px 0}}

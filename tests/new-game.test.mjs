@@ -40,20 +40,25 @@ test('脚手架 · 两次生成保留既有游戏，生成的测试可独立运�
   assert.equal(extraCatalogue['sky-port'].title,'星港：信号')
   assert.equal(extraCatalogue.stars2.title,'星空')
   assert.equal(typeof extraCatalogue.stars2.ui.renderTable,'function')
-  const {lessons,scene}=await extraCatalogue['sky-port'].learn()
+  const {chapters}=await extraCatalogue['sky-port'].learn()
   const {window}=new JSDOM('<main></main>')
   t.after(()=>window.close())
   const root=window.document.querySelector('main')
-  assert.equal(lessons[0].steps.length,4)
-  for(const step of lessons[0].steps){
-    root.innerHTML=scene(step,false)
-    const buttons=[...root.querySelectorAll('button[data-pick]')]
-    assert.deepEqual(buttons.map(b=>Number(b.dataset.pick)),step.choices.map((_,i)=>i))
-    assert.deepEqual(buttons.map(b=>b.textContent),step.choices)
-    root.innerHTML=scene(step,true)
-    assert.ok(!root.querySelector('[data-pick]'))
-    assert.match(root.textContent,new RegExp('我 · ★ '+step.after[0][1]))
+  const chapter=chapters[0]
+  let state=chapter.start()
+  for(const step of chapter.steps){
+    const room={...chapter.room(state),tutorial:true}
+    extraCatalogue['sky-port'].ui.renderTable(root,room,action=>{state=chapter.play(state,action)})
+    const target=root.querySelector(step.target||step.focus)
+    assert.ok(target)
+    if(step.submit){
+      const old=state.serial
+      target.click()
+      assert.equal(state.serial,old+1)
+    }
+    if(step.advance)state=step.advance(state)
   }
+  assert.equal(chapter.room(state).result.winner,0)
 })
 
 test('脚手架 · 非法 ID、标题注入、保留名、同名文件和链接均不改动已有文件',t=>{

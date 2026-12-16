@@ -11,7 +11,10 @@ async function fingerprint(logs,last) {
 export async function cursor(room) {
   if(!room)return ''
   const key=stamp(room)
-  if(!Array.isArray(room.view?.receipts)||!globalThis.crypto?.subtle)return key
+  if(!globalThis.crypto?.subtle)return key
+  if(Array.isArray(room.view?.moves)&&!room.view.receipts)
+    return [key,room.logs.length,'m'+room.view.moves.length,await fingerprint(room.logs,room.view.moves)].join(':')
+  if(!Array.isArray(room.view?.receipts))return key
   const last=room.view.receipts?.at(-1)
   return [key,room.logs.length,last?.number||0,await fingerprint(room.logs,last)].join(':')
 }
@@ -19,12 +22,21 @@ export async function cursor(room) {
 // Logs can shrink on undo, and the last 32 receipts form a sliding window.
 // Only reuse the old prefix when the server independently verifies it.
 export async function packet(room,known) {
-  if(!known||!Array.isArray(room.view?.receipts))return {room}
+  if(!known||!room.view)return {room}
   const [key,n,r,hash]=known.split(':')
   const length=Number(n),last=Number(r)
   if(!key.startsWith([room.id,room.createdAt,room.seat,''].join('.'))||
-    !Number.isSafeInteger(length)||length<0||length>room.logs.length||
-    !Number.isSafeInteger(last)||last<0||!hash)return {room}
+    !Number.isSafeInteger(length)||length<0||length>room.logs.length||!hash)return {room}
+  // A board game with a move list needs no second copy of every historic
+  // position. Verify both prefixes, including log-only entries such as passes.
+  const moves=room.view.moves
+  if(Array.isArray(moves)&&!room.view.receipts&&/^m[0-9]+$/.test(r)){
+    const ply=Number(r.slice(1))
+    if(ply>moves.length||await fingerprint(room.logs.slice(0,length),moves.slice(0,ply))!==hash)return {room}
+    const view={...room.view,moves:moves.slice(ply)}
+    return {room:{...room,view,logs:room.logs.slice(length)},prefix:{key,length,ply}}
+  }
+  if(!Array.isArray(room.view.receipts)||!Number.isSafeInteger(last)||last<0)return {room}
   const receipts=room.view.receipts||[]
   const anchor=receipts.find(entry=>entry.number===last)
   if(last&&!anchor)return {room}
@@ -35,8 +47,12 @@ export async function packet(room,known) {
 export function unpack({room,prefix},base) {
   if(!prefix)return room
   if(!base||stamp(base)!==prefix.key||base.logs.length!==prefix.length||
-    room.id!==base.id||room.createdAt!==base.createdAt||room.seat!==base.seat||
-    (base.view?.receipts?.at(-1)?.number||0)!==prefix.last)throw Error('需要重新同步对局')
+    room.id!==base.id||room.createdAt!==base.createdAt||room.seat!==base.seat)throw Error('需要重新同步对局')
+  if(prefix.ply!=null){
+    if(base.view?.moves?.length!==prefix.ply||!Array.isArray(room.view.moves))throw Error('需要重新同步棋谱')
+    return {...room,logs:base.logs.concat(room.logs),view:{...room.view,moves:base.view.moves.concat(room.view.moves)}}
+  }
+  if((base.view?.receipts?.at(-1)?.number||0)!==prefix.last)throw Error('需要重新同步对局')
   const keep=(base.view?.receipts||[]).filter(entry=>entry.number>=prefix.first)
   return {...room,logs:base.logs.concat(room.logs),view:{...room.view,receipts:keep.concat(room.view.receipts)}}
 }
