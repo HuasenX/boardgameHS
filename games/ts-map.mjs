@@ -101,6 +101,8 @@ const board = {
   ],
 }
 
+// Mapboard DC1:DF84 uses A78:B86 as the region key. Austria and Finland
+// count in both halves, Greece and Turkey in the west. Taiwan is Asia only.
 const eastern = new Set(['eastgermany', 'poland', 'czechoslovakia', 'hungary', 'romania', 'yugoslavia', 'bulgaria'])
 const southeast = new Set(['burma', 'laos', 'thailand', 'vietnam', 'malaysia', 'indonesia', 'philippines'])
 export const countries = Object.create(null)
@@ -165,8 +167,10 @@ const labels = ['无存在', '存在', '支配', '控制']
 const sides = ['苏联', '美国']
 const members = Object.fromEntries(Object.keys(board).map(region =>
   [region, ids.filter(id => countries[id].region === region)]))
+members.sea = [...southeast]
 
 function evaluate(s, region, formosan, exclude) {
+  if (!Object.hasOwn(members, region)) throw new Error('计分地区无效')
   const count = [0, 0]
   const bg = [0, 0]
   const adjacent = [0, 0]
@@ -185,13 +189,13 @@ function evaluate(s, region, formosan, exclude) {
     if (c.links.includes(seat === 0 ? 'us' : 'ussr')) adjacent[seat]++
   }
   const levels = [0, 1].map(p => {
-    if (!count[p]) return 0
+    if (region === 'sea' || !count[p]) return 0
     if (count[p] <= count[1 - p]) return 1
     if (bg[p] === totalBg) return 3
     if (bg[p] > bg[1 - p] && count[p] > bg[p]) return 2
     return 1
   })
-  return { levels, bg, adjacent }
+  return { count, bg, adjacent, levels }
 }
 
 // Summit and other non-scoring events ignore both #35 and #73.
@@ -201,17 +205,8 @@ export function status(s, region) {
 
 // Pure scoring preview. The caller consumes #73 on the next Asia or Middle
 // East scoring card, even when no Soviet battleground is controlled.
-export function score(s, region, { final = false, exclude } = {}) {
+export function breakdown(s, region, { final = false, exclude } = {}) {
   const name = regionNames[region]
-  if (region === 'sea') {
-    const points = [0, 0]
-    for (const id of southeast) {
-      const owner = control(s, id)
-      if (owner !== null) points[owner] += id === 'thailand' ? 2 : 1
-    }
-    return { vp: points[1] - points[0], winner: null, description: `东南亚计分 · 苏联 ${points[0]} 分，美国 ${points[1]} 分` }
-  }
-  if (!Object.hasOwn(members, region)) throw new Error('计分地区无效')
   const formosan = region === 'as' && s.flags?.[35] && control(s, 'taiwan') === 1
   const comments = []
   if (formosan) comments.push('台湾计作战场')
@@ -223,13 +218,25 @@ export function score(s, region, { final = false, exclude } = {}) {
     excluded = exclude ?? (eligible.includes('japan') ? 'japan' : eligible[0])
     comments.push(excluded ? `穿梭外交排除${countries[excluded].name}` : '穿梭外交无可排除战场')
   }
-  const { levels, bg, adjacent } = evaluate(s, region, formosan, excluded)
+  const data = evaluate(s, region, formosan, excluded)
+  const { count, levels, bg, adjacent } = data
+  if (region === 'sea') {
+    // Card #38 gives one per country, plus a second point for Thailand.
+    const points = count.map((n, p) => n + bg[p])
+    return { ...data, points, vp: points[1] - points[0], winner: null, description: `东南亚计分 · 苏联 ${points[0]} 分，美国 ${points[1]} 分` }
+  }
   if (region === 'eu' && levels.includes(3)) {
     const winner = levels.indexOf(3)
-    return { vp: 0, winner, description: `欧洲计分 · ${sides[winner]}控制欧洲，立即获胜` }
+    // Immediate victory replaces VP awards for both sides.
+    return { ...data, points: [0, 0], vp: 0, winner, description: `欧洲计分 · ${sides[winner]}控制欧洲，立即获胜` }
   }
   const points = levels.map((level, p) => awards[region][level] + bg[p] + adjacent[p])
-  const breakdown = points.map((n, p) => `${sides[p]}${labels[levels[p]]} ${n} 分`)
-  const description = [`${name}计分`, breakdown.join('，'), ...comments].join(' · ')
-  return { vp: points[1] - points[0], winner: null, description }
+  const summaries = points.map((n, p) => `${sides[p]}${labels[levels[p]]} ${n} 分`)
+  const description = [`${name}计分`, summaries.join('，'), ...comments].join(' · ')
+  return { ...data, points, vp: points[1] - points[0], winner: null, description }
+}
+
+export function score(s, region, options = {}) {
+  const { vp, winner, description } = breakdown(s, region, options)
+  return { vp, winner, description }
 }

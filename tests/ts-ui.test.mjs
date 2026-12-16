@@ -1,0 +1,103 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {JSDOM} from 'jsdom'
+import {create,play,view,logs} from '../games/twilight.mjs'
+import {renderTable,disposeTable} from '../ui/ts.js'
+
+function table(t){
+  const {window}=new JSDOM('<main></main>',{url:'https://test.invalid/'})
+  Object.assign(globalThis,{window,document:window.document,localStorage:window.localStorage,
+    ResizeObserver:class {observe(){}disconnect(){}}})
+  window.HTMLDialogElement.prototype.showModal=function(){this.open=true}
+  window.HTMLDialogElement.prototype.close=function(){this.open=false}
+  window.HTMLElement.prototype.scrollIntoView=()=>{}
+  t.after(()=>{disposeTable();window.close()})
+  const root=document.querySelector('main')
+  let s=create({civilWar:true})
+  s.hands=[[8,7,31,33],[18,20,28,25]]
+  const room={id:'TABLE1',seat:0,status:'playing',players:['甲','乙']}
+  function act(p,value,count){s=play(s,p,{serial:s.serial,value,count})}
+  function render(){
+    room.view=view(s,room.seat)
+    room.logs=logs(s,room.seat)
+    renderTable(root,room,async a=>{act(room.seat,a.value,a.count);render()})
+  }
+  const q=sel=>root.querySelector(sel)
+  const click=sel=>{assert.ok(q(sel),sel);q(sel).click()}
+  const choose=value=>{
+    const i=room.view.options.findIndex(o=>o.value===value)
+    assert.ok(i>=0,String(value))
+    click(q('dialog').open?'[data-commit="'+i+'"]':'[data-select="'+i+'"]')
+  }
+  function open(){
+    act(0,'poland',6)
+    act(1,'westgermany',7)
+    act(0,8)
+    act(1,18)
+    render()
+    click('[data-ack]');click('[data-ack]')
+    assert.ok(!q('dialog').open)
+  }
+  return {render,act,q,click,choose,open,room,window}
+}
+
+test('分区切换不缩放，子区、连线、太空奖励、核危机禁区与计分可以随时查看',t=>{
+  const {render,q,click}=table(t)
+  render()
+  assert.equal(document.querySelectorAll('[data-place]').length,85)
+  const before=q('.ts-paper').style.transform
+  click('[data-area=eu]');click('[data-area=west]')
+  assert.ok(q('[data-place=turkey].ts-match'))
+  click('[data-area=as]');click('[data-area=sea]')
+  assert.ok(q('[data-place=thailand].ts-match'))
+  assert.equal(q('[data-place=taiwan].ts-match'),null)
+  assert.equal(q('.ts-paper').style.transform,before)
+  click('[data-area=sea]')
+  assert.equal(q('.ts-match'),null)
+  assert.ok(q('.ts-line-cross')&&q('.ts-line-us')&&q('.ts-line-ussr'))
+  assert.equal(document.querySelectorAll('.tst-space li').length,8)
+  assert.match(q('.tst-zones').textContent,/无地区限制/)
+  click('[data-scores]')
+  assert.equal(document.querySelectorAll('.tst-scores tbody').length,7)
+  assert.match(q('.tst-scores').textContent,/支配|存在/)
+})
+test('开局一次分配多点，上下调整目标值，点按即可撤回',t=>{
+  const {render,q,click,room}=table(t)
+  render()
+  click('[data-place=eastgermany]')
+  click('[data-more]');click('[data-more]');click('[data-less]')
+  assert.equal(q('output').textContent,'3 → 5')
+  click('[data-commit]')
+  assert.equal(room.view.inf.eastgermany[0],5)
+  click('[data-undo]')
+  assert.equal(room.view.inf.eastgermany[0],3)
+})
+test('手牌悬浮、直接重选行动、整张收回、点击历史及政变结算',t=>{
+  const {open,q,click,choose,room,window}=table(t)
+  open()
+  assert.equal(q('.ts-prompt .ts-candidates [data-card]'),null)
+  const selector='.ts-fan [data-card="7"]'
+  q(selector).dispatchEvent(new window.Event('pointerover',{bubbles:true}))
+  assert.match(q('.ts-hover-card').textContent,/社会主义/)
+  click(selector);choose('ops:7')
+  assert.ok(!q('dialog').open)
+  choose('influence')
+  assert.ok(!q('dialog').open)
+  choose('back')
+  assert.ok(!q('dialog').open)
+  choose('influence')
+  click('[data-place=china]');click('[data-more]')
+  click('[data-commit]')
+  assert.equal(room.view.chinaPoints,2)
+  click('[data-retract]')
+  assert.ok(room.view.hand.includes(7))
+  assert.equal(room.view.chinaPoints,0)
+  click(selector);choose('ops:7')
+  choose('coup');click('[data-place=iran]');click('[data-commit]')
+  assert.match(q('.ts-receipt').textContent,/掷骰/)
+  assert.match(q('.ts-receipt').textContent,/政变结果/)
+  click('[data-ack]')
+  click('[data-read-card="7"]')
+  assert.match(q('.ts-detailcard').textContent,/社会主义/)
+  assert.equal(q('[data-commit]'),null)
+})

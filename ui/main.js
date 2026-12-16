@@ -148,15 +148,18 @@ function details(k,onlyRules=false){
   modal(g.title+(onlyRules?' · 规则':''),`${onlyRules?'':cover(k)+meta(g)}<div class="rules">${rules}</div>${onlyRules?'':`<div class="actions">${button('create:'+k,icon('plus')+'创建房间','primary')+button('ai:'+k,icon('bot')+'人机对战','outline')}</div>`}`)
 }
 const settings=()=>`<div id="tsSettings"><label>我的阵营<select name="hostSeat"><option value="0">苏联 · 红方</option><option value="1">美国 · 蓝方</option></select></label>
-    <label>牌组<select name="deck"><option value="full">豪华版 · 含 7 张可选牌（110 张）</option><option value="base">标准牌组（103 张）</option></select></label></div>`
-const variants=f=>({hostSeat:Number(f.hostSeat||0),optional:f.deck==='full'})
+    <label>牌组<select name="deck"><option value="full">豪华版 · 含 7 张可选牌（110 张）</option><option value="base">标准牌组（103 张）</option></select></label>
+    <label>中国牌规则<select name="civilWar" aria-describedby="chinaRule"><option value="yes" selected>中国内战变体</option><option value="no">标准规则</option></select></label>
+    <p class="hint" id="chinaRule">内战变体中，苏联须在中国累计投入 3 点影响力才能取得中国牌。标准规则下，苏联开局即持有中国牌。</p></div>`
+const variants=f=>({hostSeat:Number(f.hostSeat||0),optional:f.deck==='full',civilWar:f.civilWar==='yes'})
+const twilightSettings=r=>`${r.optional?110:103} 张牌 · ${r.civilWar?'中国内战变体':'标准规则'}`
 function create(k){
   form('创建房间',`<label>游戏<select name="game">${ids.map(id=>`<option value="${id}" ${k===id?'selected':''}>${catalogue[id].title}</option>`).join('')}</select></label>
     ${settings()}<fieldset><legend>谁可以加入？</legend>
       <label><input type="radio" name="privacy" value="yes" checked>${icon('lock')}仅限房间号或邀请链接</label>
       <label><input type="radio" name="privacy" value="no">${icon('globe')}在公开房间中显示</label>
-    </fieldset><p class="hint">两人到齐后自动开始。未结束的房间将在创建 48 小时后关闭。</p>`,
-    '创建房间',async f=>start({game:f.game,ai:false,private:f.privacy==='yes',...variants(f)}))
+    </fieldset><p class="hint">两人到齐后自动开始。房间创建满 48 小时后关闭，待行动的一方判负。若双方需同时选择且均未提交，则判和局。未开局不计胜负。</p>`,
+    '创建房间',async f=>start({game:f.game,ai:false,private:f.privacy==='yes',...(f.game==='twilight'?variants(f):{})}))
   const select=dlg.querySelector('[name=game]')
   select.onchange=()=>{$('#tsSettings').hidden=select.value!=='twilight'}
   select.onchange()
@@ -187,10 +190,15 @@ const statuses={waiting:'等待加入',playing:'进行中',expired:'已关闭',f
 function roomItem(r){
   const g=catalogue[r.game]
   const end=r.result
+  const manage=data.page==='mine'&&r.seat!==null
+    ? r.status==='playing'?button('resign:'+r.id,'认输并关闭','link')
+      :r.status==='waiting'?button('cancel:'+r.id,'解散房间','link'):''
+    :''
   const title=end?end.winner===null?'平局':r.seat===end.winner?'胜利':'落败':statuses[r.status]
   return `<div class="entry">${cover(r.game)}<div><b>${g.title} <span class="tag ${r.status}">${title}</span></b>
     <p>${esc(r.players[r.hostSeat])} ${r.players[1-r.hostSeat]?' · '+esc(r.players[1-r.hostSeat]):' · 等待对手'}</p>
-    <p>#${r.id} ${r.game==='twilight'?(r.optional?' · 110 张':' · 103 张')+' · '+((r.seat??(1-r.hostSeat))?'美国':'苏联'):''} ${['playing','waiting'].includes(r.status)?' · '+expires(r)+' 截止':''}</p>
+    <p>#${r.id} ${r.game==='twilight'?' · '+twilightSettings(r)+' · '+((r.seat??(1-r.hostSeat))?'美国':'苏联'):''} ${['playing','waiting'].includes(r.status)?' · '+expires(r)+' 截止':''}</p>
+    ${end?.kind?'<p>'+esc(end.reason)+'</p>':manage}
   </div>${button('open:'+r.id,r.seat===null?'加入房间':r.status==='playing'?'继续游戏':r.status==='waiting'?'进入房间':'查看记录',r.seat===null||r.status==='playing'?'primary':'outline')}</div>`
 }
 function listPage(){
@@ -213,6 +221,7 @@ function showRoom(room){
   const r=data.room
   if(r&&r.id===room.id&&(r.view===null||$('#table')?.firstElementChild)&&(r.version>room.version||(r.version===room.version&&r.status===room.status)))return
   data.room=room
+  if(room.status!=='playing'&&dlg.open&&dlg.querySelector('[data-do="confirmResign:'+room.id+'"]'))dlg.close()
   const k=room.game,g=catalogue[k]
   document.title=g.title+' · '+room.id+' · 同桌'
   const waiting=room.view===null
@@ -220,7 +229,7 @@ function showRoom(room){
   if(waiting){
     header()
     const closed=room.status==='expired'
-    main.innerHTML=`<div class="wrap waiting">${cover(k)}<h2>${g.title} · ${closed?'房间已关闭':'等待对手加入'}</h2>${k==='twilight'?`<p>你执${room.seat?'美国（蓝）':'苏联（红）'} · ${room.optional?'110':'103'} 张牌</p>`:''}
+    main.innerHTML=`<div class="wrap waiting">${cover(k)}<h2>${g.title} · ${closed?'房间已关闭':'等待对手加入'}</h2>${k==='twilight'?`<p>你执${room.seat?'美国（蓝）':'苏联（红）'} · ${twilightSettings(room)}</p>`:''}
     ${closed?button('home','返回大厅','primary'):`<p>${room.private?'将房间号或邀请链接发给好友':'已在公开房间显示，也可直接邀请好友'}</p><div class="roomCode">${room.id}${button('code',icon('copy',21),'subtle','aria-label="复制房间号"')}</div>
     <div class="actions">${button('invite',icon('copy')+'复制邀请链接','primary')+button('rules:'+k,icon('book')+'游戏规则','outline')}</div>
     <p class="hint">对手加入后自动开始，可从“我的对局”返回。<br>房间将于 ${expires(room)} 关闭。</p>${button('cancel','解散房间','link')}`}</div>`
@@ -229,7 +238,8 @@ function showRoom(room){
   if(!r||r.status!==room.status||!$('#table')){
     topbar.innerHTML=`<div class="tableBar">${button('home',icon('left',18)+'大厅','subtle')}<i></i><strong>${g.title}</strong>
     ${button('code','#'+room.id+icon('copy',15),'subtle roomId','aria-label="复制房间号"')}
-    <small>${room.status==='playing'?expires(room)+' 截止':statuses[room.status]}</small>${button('rules:'+k,icon('book',18)+'规则','subtle')}</div>`
+    <small>${room.status==='playing'?expires(room)+' 截止':room.result?.kind==='timeout'?'超时结算':statuses[room.status]}</small>${button('rules:'+k,icon('book',18)+'规则','subtle')}
+    ${room.status==='playing'?button('resign:'+room.id,'认输','subtle','aria-label="认输并关闭房间"'):''}</div>`
     main.innerHTML='<div id="table"></div>'
   }
   const seq=locationKey
@@ -297,7 +307,7 @@ async function act(action,k){
     case 'home':location.hash='home';break
     case 'account':modal('我的账号',`<p>${esc(data.user)}</p>${button('logout','退出登录','outline wide')}`);break
     case 'logout':await api('logout',{});data.user=null;dlg.close();location.hash='home';route();break
-    case 'about':modal('关于同桌','<div class="rules"><p>同桌是免费的开源双人桌游平台。选择游戏即可邀请朋友或挑战 AI。账号和对局保存在服务器，收藏仅保存在本设备。</p><p>房间从创建时起保留 48 小时，未完成的游戏到期自动关闭。已结束的游戏可在“我的对局”中查看记录。</p><p><a class="link" href="https://github.com/HuasenX/boardgameHS" target="_blank" rel="noopener noreferrer">查看开源代码</a> · MIT 许可。地图数据来自 Natural Earth，标题字体为 Noto Serif CJK。大厅插画为生成作品。《冷战热斗》原作设计为 Ananda Gupta 与 Jason Matthews，卡图取自用户提供的 1960 风格卡表。本站为非官方学习项目，中文说明根据所提供的英文资料译写。</p></div>');break
+    case 'about':modal('关于同桌','<div class="rules"><p>同桌是免费的开源双人桌游平台。选择游戏即可邀请朋友或挑战 AI。账号和对局保存在服务器，收藏仅保存在本设备。</p><p>离开页面不会结束游戏。确认认输后，对手获胜。房间从创建起满 48 小时自动关闭。尚未开局不计胜负，已开局则待行动的一方判负。双方需同时提交且都未提交时判和局。可在“我的对局”中查看记录。</p><p><a class="link" href="https://github.com/HuasenX/boardgameHS" target="_blank" rel="noopener noreferrer">查看开源代码</a> · MIT 许可。地图数据来自 Natural Earth，标题字体为 Noto Serif CJK。大厅插画为生成作品。《冷战热斗》原作设计为 Ananda Gupta 与 Jason Matthews，卡图取自用户提供的 1960 风格卡表。本站为非官方学习项目，中文说明根据所提供的英文资料译写。</p></div>');break
     case 'close':dlg.close();break
     case 'login':case 'register':auth(action);break
     case 'switch':auth(k,afterLogin);break
@@ -316,8 +326,30 @@ async function act(action,k){
       const {room}=await api('rooms/'+k+'/join',{})
       openRoom(room.id)
     });break
-    case 'cancel':
-      form('解散房间','<p>解散后，原邀请链接将失效。</p>','确认解散',async()=>{await api('rooms/'+data.room.id+'/cancel',{});location.hash='mine'});break
+    case 'cancel':{
+      const id=k||data.room.id,seq=locationKey
+      form('解散房间 #'+id,'<p>房间尚未开局，解散后邀请链接将失效，不计胜负。</p>','确认解散',async()=>{
+        await api('rooms/'+id+'/cancel',{})
+        if(seq!==locationKey)return
+        if(location.hash==='#mine')route()
+        else location.hash='mine'
+      });break
+    }
+    case 'resign':
+      modal('认输并关闭房间 #'+k+'？',
+        '<p><strong>确认后你将判负，对手获胜。</strong> 本局会立即结束，无法撤销。你仍可在“我的对局”查看记录。</p>'+
+        '<p class="hint">如果只想暂停，直接返回大厅或关闭网页即可。房间从创建时起保留 48 小时。</p>'+
+        '<div class="actions">'+button('close','取消','outline','autofocus')+button('confirmResign:'+k,'确认认输','primary')+'</div>')
+      break
+    case 'confirmResign':{
+      const seq=locationKey
+      const {room}=await api('rooms/'+k+'/resign',{})
+      if(seq!==locationKey)break
+      dlg.close()
+      if(data.page==='room')showRoom(room)
+      else route()
+      break
+    }
     case 'invite':case 'code':{
       const text=action==='invite'?location.href:data.room.id
       try{await navigator.clipboard.writeText(text);notify('已复制'+(action==='invite'?'邀请链接':'房间号'))}

@@ -22,6 +22,8 @@ function selectCountries(e,h,choice,{count,eligible,apply,prompt,stopAt=[]}) {
   if (picked.length >= count) return
   const options = ids.filter(id=>eligible(id, picked)).map(countryOption)
   if (!options.length) return
+  if (e.id===87 || e.id===88 || e.id===99)
+    e.allocation = {seat:e.id===87?USSR:US,delta:e.id===87?1:-1,left:count-picked.length,cap:e.id===99?1:2}
   if (stopAt.includes(picked.length)) options.push(pass)
   return h.ask(e.p, prompt + '（已选 ' + picked.length + '/' + count + '）', options)
 }

@@ -1,0 +1,118 @@
+/* Distinct map connections remain visible in both the overview and detail views. */
+.ts-board .ts-routes {
+  stroke:#2a3943;
+  stroke-width:5;
+  stroke-linecap:round;
+  filter:drop-shadow(0 1px 1px #fff2bf) drop-shadow(0 -1px 1px #fff2bf);
+}
+.ts-routes .ts-line-cross {stroke:#a74103;stroke-width:7;stroke-dasharray:12 10}
+.ts-routes .ts-line-ussr,.ts-routes .ts-line-us {
+  stroke-width:8;
+  stroke-dasharray:28 10 2 10;
+}
+.ts-routes .ts-line-ussr {stroke:#b31e24}
+.ts-routes .ts-line-us {stroke:#004b99}
+.ts-routes .ts-linked {stroke:#ffec75;stroke-width:10;filter:drop-shadow(0 0 3px #252115)}
+.ts-board .ts-areas {position:relative;z-index:2;align-items:stretch}
+.ts-board .ts-areas button {min-width:0;gap:5px}
+.ts-areas button i {display:block;width:9px;height:9px;background:var(--swatch);border-radius:2px;flex:none}
+.ts-areas button[aria-expanded=true],.ts-areas button[aria-pressed=true] {
+  border-color:var(--swatch);
+  color:var(--swatch);
+  background:#28394c;
+}
+.ts-parent-tab {position:relative;display:flex;flex:1.18}
+.ts-parent-tab button svg {width:14px;height:14px}
+.ts-parent-tab [aria-expanded=true] svg {transform:rotate(180deg)}
+.ts-subareas {
+  position:absolute;top:100%;left:0;
+  display:flex;
+  align-items:stretch;
+  background:#152333;
+  border:1px solid #44586c;
+  border-radius:0 0 8px 8px;
+  box-shadow:0 3px 12px #0e182957;
+  overflow:hidden;
+}
+.ts-areas .ts-subareas button {min-width:76px;padding:0 12px}
+.ts-board .ts-scores {
+  border-left:1px solid #405264;
+  flex:1.45;
+  color:#ffe1a7;
+  gap:0;
+}
+.ts-scores svg {margin-right:5px}
+.ts-filtered .ts-routes path:not(.ts-internal,.ts-linked) {opacity:.38}
+.ts-wrap .ts-filtered .ts-country:not(.ts-match,.ts-legal,:hover,:focus-visible) {
+  opacity:.49; filter:grayscale(.47);
+}
+.ts-wrap .ts-filtered .ts-match {
+  --country:var(--spot-ink) !important;
+  opacity:1;
+  box-shadow:0 0 0 5px var(--spot),0 0 0 7px #1e272c,0 5px 20px var(--spot);
+}
+.ts-wrap .ts-filtered .ts-match.ts-legal {
+  box-shadow:0 0 0 8px #5a3a09,0 0 0 12px var(--spot),0 0 20px var(--spot);
+}
+.ts-wrap .ts-filtered .ts-match:not(.ts-bg) .ts-label {
+  background:var(--spot);
+  color:#182736;
+}
+.ts-board .ts-china {
+  --country:#874c32;--letters:18px;background:#f5ddae;
+}
+.ts-board .ts-china .ts-label {color:#652218;background:#efd09f}
+.ts-china .ts-chips span {min-width:80px;font-size:20px}
+.ts-key {position:absolute;right:11px;bottom:11px;z-index:1}
+.ts-key summary,.ts-key > div {
+  background:#0f1b27ed;border:1px solid #c9dbea3d;color:white;
+  border-radius:8px;font-size:.875rem;
+  box-shadow:0 2px 12px #192f3940;
+}
+.ts-key summary {display:flex;align-items:center;gap:6px;min-height:41px;padding:0 12px;list-style:none;cursor:pointer}
+.ts-key summary::-webkit-details-marker {display:none}
+.ts-key summary::before {
+  content:'';width:14px;height:2px;background:#dccda4;
+  box-shadow:0 -5px 0 #ff9777,0 5px 0 #91c1fe;
+}
+.ts-key > div {position:absolute;bottom:calc(100% + 4px);right:0;min-width:148px;padding:7px 11px}
+.ts-key span {display:flex;align-items:center;gap:10px;padding:3px 0;white-space:nowrap}
+.ts-key span i {display:block;width:44px;height:4px;background:#a5b7c4}
+.ts-key span i.ts-sample-cross {background:repeating-linear-gradient(90deg,#f59647 0 6px,transparent 6px 10px)}
+.ts-key span i.ts-sample-ussr,.ts-key span i.ts-sample-us {
+  background:repeating-linear-gradient(90deg,currentColor 0 12px,transparent 12px 16px,currentColor 16px 20px,transparent 20px 24px);
+  color:#ff8c89;
+}
+.ts-key span i.ts-sample-us {color:#8cc1ff}
+.ts-key b {color:#ffce3d;font-weight:650}
+@media (max-width:1100px) {
+  .ts-board .ts-scores svg {display:none}
+  .ts-board .ts-scores {flex:1.25}
+}
+@media (max-width:720px) {
+  .ts-board .ts-areas button {gap:3px}
+  .ts-board .ts-areas button i {width:6px;height:6px}
+  .ts-parent-tab {flex:1}
+  .ts-areas .ts-scores span {display:none}
+  .ts-board .ts-scores {flex:1}
+  .ts-board .ts-parent-tab > button::after {content:'';width:0;height:0;border:3px solid transparent;border-top-color:currentColor;margin-top:4px}
+  .ts-key {right:6px;bottom:7px}
+  .ts-key summary {min-height:38px;padding:0 9px}
+  .ts-key > div {padding:4px 9px}
+  .ts-key span {padding:2px 0}
+}
+@media (max-width:410px) {
+  .ts-board .ts-areas button {gap:2px;font-size:.8125rem}
+  .ts-board .ts-areas button i {width:5px;height:5px}
+  .ts-areas .ts-parent-tab {flex:1.04}
+  .ts-board .ts-parent-tab > button::after {border-width:2.5px}
+  .ts-board .ts-tools button {min-width:36px;padding-inline:7px}
+  .ts-key summary::before {display:none}
+}
+/* Subregions have a separate ribbon so the country header still shows the
+   primary scoring area. Austria and Finland show a split stripe. */
+.ts-board [data-subregions]:not([data-subregions=""])::after {
+  content:'';
+  position:absolute;bottom:-4px;left:12%;right:12%;height:4px;
+  background:var(--ribbon);border:1px solid #263342;border-radius:2px;
+}

@@ -2,6 +2,7 @@
 // never in module scope, so a room can resume in the middle of a card.
 import { ids, countries, control, status } from './ts-map.mjs'
 import { cards } from './ts-cards.mjs'
+import { unclaimedChina, blockedByChina } from './ts-china.mjs'
 
 const USSR = 0, US = 1
 const side = ['苏联','美国']
@@ -40,6 +41,7 @@ function distribute(s,e,h,choice,{seat,targets,count,cap,amount=1,optional=false
   if(e.left===0) return
   const opts=targets.filter(c=>(e.used[c]??0)<cap && (amount>0||s.inf[c][seat]>0)).map(country)
   if(!opts.length) return
+  e.allocation={seat,delta:amount,left:e.left,cap}
   if(optional) opts.push(done('结束放置'))
   return h.ask(e.p,title+'（还可选 '+e.left+' 次）',opts)
 }
@@ -184,6 +186,7 @@ function che(s,e,h,choice){
 }
 
 export function event(s,e,h,choice){
+  if(blockedByChina(s,e.p,e.id)) return false
   const p=e.p, f=s.flags
   const put=(seat,n,...targets)=>targets.forEach(c=>h.add(seat,c,n))
   const give=spec=>distribute(s,e,h,choice,{seat:p,...spec})
@@ -304,7 +307,7 @@ export function event(s,e,h,choice){
     case 69: f[69]=p;break
     case 70: return give({targets:ids.filter(latin),count:2,cap:2,title:'在中美洲或南美洲增加 1 点美国影响力'})
     case 71:
-      if(s.china===US) h.vp(US,2)
+      if(s.china===US || unclaimedChina(s)) h.vp(US,2)
       else transfer(s,h,US,false)
       break
     case 72:
@@ -320,6 +323,7 @@ export function event(s,e,h,choice){
     case 75: return give({targets:ids.filter(c=>countries[c].region==='ca'),count:3,cap:2,title:'在中美洲增加 1 点苏联影响力，每国最多 2 点'})
     case 76:
       if(s.china===USSR){transfer(s,h,US,true);break}
+      // With no holder during the Civil War, the US still gets the influence branch.
       return give({targets:ids.filter(c=>countries[c].region==='as'),count:4,cap:2,title:'在亚洲增加 1 点美国影响力，每国最多 2 点'})
     case 77: return chooseDiscards(s,e,h,choice,false)
     case 78: h.vp(US,ids.filter(c=>latin(c) && countries[c].bg && control(s,c)===US).length);break

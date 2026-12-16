@@ -3,6 +3,7 @@
 // e is serialized with the room between each choice. Never retain callbacks.
 import { countries, ids, control } from './ts-map.mjs'
 import { cards } from './ts-cards.mjs'
+import { unclaimedChina, blockedByChina } from './ts-china.mjs'
 
 const USSR = 0, US = 1
 const sides = ['苏联', '美国']
@@ -39,6 +40,7 @@ function distribute(s,e,h,choice,targets,count,cap,side,delta) {
     h.log('没有更多符合条件的国家')
     return
   }
+  if (delta !== 'all') e.allocation = {seat:side,delta,left:count-e.picks.length,cap}
   const action = delta === 'all' ? '移除全部' : delta > 0 ? '增加' + delta + ' 点' : '移除' + (-delta) + ' 点'
   const limit = cap === 1 ? '每国一次' : '每国最多 ' + cap + ' 点'
   return h.ask(e.p, action + sides[side] + '影响力（' + (e.picks.length+1) + '/' + count + '，' + limit + '）', available.map(place))
@@ -56,7 +58,9 @@ function war(s,e,h,id) {
     country === 'ussr' ? rival === USSR :
     control(s,country) === rival)
   // Only the Arab-Israeli War also counts the target's own control.
-  const penalty = adjacent.length + Number(e.id === 13 && control(s,id) === rival)
+  const korea = e.id === 11 && e.p === USSR && unclaimedChina(s)
+  const penalty = adjacent.length + Number(e.id === 13 && control(s,id) === rival) + Number(korea)
+  if (korea) h.log('中国内战尚未结束 · 朝鲜战争掷骰减 1')
   const die = h.roll()
   const victory = die - penalty >= 4
   h.log(countries[id].name + ' · 掷骰 ' + die + ' − ' + penalty + '，' +
@@ -171,6 +175,7 @@ function cambridge(s,h,choice) {
 }
 
 export function event(s,e,h,choice) {
+  if (blockedByChina(s,e.p,e.id)) return false
   const f = s.flags
   switch (e.id) {
     case 4:

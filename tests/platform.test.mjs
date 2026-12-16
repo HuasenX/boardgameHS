@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync} from 'node:fs'
+import {mkdtempSync,readFileSync} from 'node:fs'
+import {DatabaseSync} from 'node:sqlite'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {api} from '../server/api.mjs'
@@ -75,7 +76,7 @@ test('双人真实请求、关闭数据库重开、同时提交与到期边界',
   await b(key+'/play',{action:{ply:1,index:111}},409)
   db.db.close()
 })
-test('三款 AI 对局均能通过 HTTP 接口结束',async()=>{
+test('所有 AI 对局均能通过 HTTP 接口结束',async()=>{
   const db=openDatabase(':memory:')
   const user=client(()=>db)
   await user('register',{name:'测试账号',password:'testing-12345'})
@@ -127,5 +128,76 @@ test('冷战热斗：房主执美国、开局续局、并发头条和访问隔�
   assert.deepEqual(next.view.headlines,[first,second])
   assert.equal((await us(url)).room.version,next.version)
   assert.equal(db.db.prepare('SELECT COUNT(*) AS n FROM room_events WHERE room_id=?').get(r.id).n,17)
+  db.db.close()
+})
+
+test('中国内战：升级前的房间仍使用标准规则，保留房主阵营和牌组',()=>{
+  const db=new DatabaseSync(':memory:')
+  const apply=file=>db.exec(readFileSync(new URL('../drizzle/'+file,import.meta.url),'utf8'))
+  apply('0000_platform.sql')
+  apply('0001_game_settings.sql')
+  db.exec(`INSERT INTO users VALUES(1,'房主','房主','salt','hash',100000,0);
+    INSERT INTO rooms(id,game,host_id,ai,private,created_at,expires_at,status,version,revision,host_seat,optional_cards)
+    VALUES('ABCDEF','twilight',1,0,0,0,1,'waiting',1,'initial',1,1)`)
+  apply('0002_chinese_civil_war.sql')
+  const row=db.prepare('SELECT host_seat,optional_cards,civil_war FROM rooms').get()
+  assert.deepEqual({...row},{host_seat:1,optional_cards:1,civil_war:0})
+  db.close()
+})
+
+test('中国内战：房主选项在等待、加入和恢复时保持一致，兼容旧客户端',async()=>{
+  const path=join(mkdtempSync(join(tmpdir(),'tz-')),'test.sqlite')
+  let db=openDatabase(path)
+  const [owner,guest]=[0,1].map(()=>client(()=>db))
+  await owner('register',{name:'房主',password:'testing-12345'})
+  await guest('register',{name:'客人',password:'testing-12345'})
+  for(const civilWar of [null,1,'false',{}]) await owner('rooms',{game:'twilight',civilWar},400)
+  const {room}=await owner('rooms',{game:'twilight',civilWar:true,optional:false,hostSeat:1})
+  const url='rooms/'+room.id
+  assert.equal(room.civilWar,true)
+  assert.equal(room.view,null)
+  assert.equal((await guest('rooms')).public[0].civilWar,true)
+  db.db.close()
+  db=openDatabase(path)
+  const joined=(await guest(url+'/join',{civilWar:false})).room
+  assert.equal(joined.seat,0)
+  assert.equal(joined.optional,false)
+  assert.equal(joined.civilWar,true)
+  assert.equal(joined.view.civilWar,true)
+  assert.equal(joined.view.china,null)
+  assert.equal(joined.view.chinaPoints,0)
+  await guest(url+'/play',{action:{serial:0,value:'poland'}})
+  db.db.close()
+  db=openDatabase(path)
+  const saved=(await owner(url)).room
+  assert.equal(saved.civilWar,true)
+  assert.equal(saved.view.civilWar,true)
+  assert.equal(saved.view.china,null)
+  assert.equal(saved.version,3)
+  const legacy=(await owner('rooms',{game:'twilight'})).room
+  assert.equal(legacy.civilWar,false)
+  const standard=(await guest('rooms/'+legacy.id+'/join',{})).room
+  assert.equal(standard.view.civilWar,false)
+  assert.equal(standard.view.china,0)
+  db.db.close()
+})
+
+test('中国内战：人机房间支持两种开局，规则与可选牌组相互独立',async()=>{
+  const db=openDatabase(':memory:')
+  const player=client(()=>db)
+  await player('register',{name:'玩家',password:'testing-12345'})
+  for(const civilWar of [true,false]){
+    for(const optional of [true,false]){
+      const {room}=await player('rooms',{game:'twilight',ai:true,civilWar,optional})
+      assert.equal(room.civilWar,civilWar)
+      assert.equal(room.view.civilWar,civilWar)
+      assert.equal(room.view.china,civilWar?null:0)
+      assert.equal(room.view.chinaUp,!civilWar)
+      assert.equal(room.optional,optional)
+      assert.equal(room.view.deckCount,optional?22:19)
+    }
+  }
+  const other=(await player('rooms',{game:'gomoku',civilWar:true,ai:true})).room
+  assert.equal(other.civilWar,false)
   db.db.close()
 })

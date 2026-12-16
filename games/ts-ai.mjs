@@ -1,6 +1,7 @@
 // One-ply opponent. This module deliberately operates on the same filtered view
 // and legal options that a human sees. No game state, deck order or RNG access.
 import {cards} from './ts-cards.mjs'
+import {blockedByChina, canPlaceChina} from './ts-china.mjs'
 import {countries, ids, control, score} from './ts-map.mjs'
 
 const crisis = [4,50,89] // direct DEFCON decreases
@@ -44,6 +45,7 @@ export function choose(v,p) {
   // operations. Repeatedly drawing an enemy DEFCON card is particularly costly.
   function eventValue(id) {
     const c=cards[id]
+    if (blockedByChina(v,c.side??p,id)) return -40
     if (c.scoring) return scoreValue(id)
     if (crisis.includes(id) && d===2) return -500
     if (c.side===enemy) return -35
@@ -177,6 +179,8 @@ export function choose(v,p) {
       return eventValue(id)
     }
     if(match) return playValue(match[1],Number(match[2]))
+    // This operations-only track has no influence pair or map coordinates.
+    if(x==='china' || country==='china') return canPlaceChina(v,p) ? 18+v.chinaPoints*7 : -1000
     if(country || countries[x]) return countryValue(country||x)
     if(card){
       const c=cards[card], bad=c.side===enemy

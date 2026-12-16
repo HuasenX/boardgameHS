@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { countries, ids, initial, control, status, score } from '../games/ts-map.mjs'
+import { countries, ids, initial, control, status, score, breakdown } from '../games/ts-map.mjs'
 
 function position(ussr = [], us = []) {
   const inf = Object.fromEntries(ids.map(id => [id, [0, 0]]))
@@ -131,4 +131,72 @@ test('Shuttle removes Soviet presence and adjacency, preserves board and ignores
   assert.deepEqual(status(me,'me'),[3,0])
   assert.equal(score(me,'me').vp,-10)
   assert.equal(score(me,'me',{final:true}).vp,-13)
+})
+
+test('subregions match the Mapboard region key including Greece, Turkey and Taiwan', () => {
+  const members = key => ids.filter(id => countries[id][key]).sort()
+  assert.deepEqual(members('east'), [
+    'austria', 'bulgaria', 'czechoslovakia', 'eastgermany', 'finland', 'hungary', 'poland', 'romania', 'yugoslavia',
+  ])
+  assert.deepEqual(members('west'), [
+    'austria', 'benelux', 'canada', 'denmark', 'finland', 'france', 'greece', 'italy', 'norway', 'spain',
+    'sweden', 'turkey', 'uk', 'westgermany',
+  ])
+  assert.deepEqual(members('sea'), ['burma', 'indonesia', 'laos', 'malaysia', 'philippines', 'thailand', 'vietnam'])
+  assert.equal(countries.taiwan.region, 'as')
+  assert.equal(countries.turkey.region, 'eu')
+  assert.equal(countries.greece.region, 'eu')
+})
+
+test('breakdown gives both sides of a regional score including enemy adjacency', () => {
+  const s = position(['canada'], ['poland', 'finland', 'romania'])
+  const data = breakdown(s, 'eu')
+  assert.deepEqual(data.count, [1, 3])
+  assert.deepEqual(data.bg, [0, 1])
+  assert.deepEqual(data.adjacent, [1, 3])
+  assert.deepEqual(data.levels, [1, 2])
+  assert.deepEqual(data.points, [4, 11])
+  assert.equal(data.vp, 7)
+  assert.equal(data.winner, null)
+  const won = breakdown(position(regional('eu', true), ['uk']), 'eu')
+  assert.deepEqual(won.levels, [3, 1])
+  assert.equal(won.winner, 0)
+  assert.deepEqual(won.points, [0, 0])
+  assert.equal(won.vp, 0)
+})
+
+test('SEA reports only the seven eligible countries and no regional levels', () => {
+  const s = position(['thailand', 'burma', 'japan'], ['vietnam', 'taiwan', 'australia'])
+  s.flags = { 35: true, 73: true }
+  const sea = breakdown(s, 'sea')
+  assert.deepEqual(sea.count, [2, 1])
+  assert.deepEqual(sea.bg, [1, 0])
+  assert.deepEqual(sea.levels, [0, 0])
+  assert.deepEqual(sea.adjacent, [0, 0])
+  assert.deepEqual(sea.points, [3, 1])
+  assert.equal(sea.vp, -2)
+  assert.deepEqual(status(s, 'sea'), [0, 0])
+})
+
+test('breakdown applies Formosan and Shuttle simultaneously, with final scoring exception', () => {
+  const s = position(['japan', 'northkorea'], ['taiwan', 'afghanistan'])
+  s.flags = { 35: true, 73: true }
+  const pre = structuredClone(s)
+  const now = breakdown(s, 'as', { exclude: 'japan' })
+  assert.deepEqual(now.count, [1, 2])
+  assert.deepEqual(now.bg, [1, 1])
+  assert.deepEqual(now.adjacent, [0, 1])
+  assert.deepEqual(now.levels, [1, 1])
+  assert.deepEqual(now.points, [4, 5])
+  const final = breakdown(s, 'as', { final: true })
+  assert.deepEqual(final.count, [2, 2])
+  assert.deepEqual(final.bg, [2, 1])
+  assert.deepEqual(final.adjacent, [1, 1])
+  assert.deepEqual(final.points, [6, 5])
+  assert.deepEqual(s, pre)
+  for (const r of ['eu','me','af','ca','sa','as','sea']) {
+    const { vp, winner, description, points } = breakdown(s, r)
+    assert.deepEqual(score(s, r), { vp, winner, description })
+    assert.equal(vp, points[1] - points[0])
+  }
 })

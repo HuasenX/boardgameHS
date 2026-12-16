@@ -1,0 +1,226 @@
+/* Keep the map, sidebar and hand tracks from ts.css. The status row grows
+   with the text so the race and the regional restrictions stay in view. */
+.ts-wrap:has(> .ts-tracks) {
+  grid-template-rows: max-content minmax(0,1fr) var(--cards);
+}
+.ts-tracks {
+  grid-area: track;
+  min-width: 0;
+  display: grid;
+  grid-template-areas: "top top" "space zones";
+  grid-template-columns: minmax(0,1fr) clamp(175px,19vw,270px);
+  background: #131d29;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ts-tracks .ts-track {
+  grid-area: top;
+  min-height: 64px;
+  border: 0;
+  border-bottom: 1px solid var(--edge);
+  border-radius: 0;
+}
+.ts-tracks .ts-player > span {white-space: nowrap}
+.ts-tracks .ts-vp > i {pointer-events: none}
+.ts-tracks .ts-vp button {
+  display: grid;
+  justify-items: center;
+  color: inherit;
+}
+.ts-tracks .ts-vp button span {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.ts-tracks .ts-vp button svg {color: var(--gold)}
+.ts-tracks .ts-vp button:hover {color: var(--gold)}
+.tst-space {
+  grid-area: space;
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: center;
+  min-width: 0;
+  padding: 5px 12px;
+  gap: 12px;
+  color: var(--muted);
+  font-size: .875rem;
+  white-space: nowrap;
+}
+.tst-legend {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  gap: 1px 9px;
+}
+.tst-legend strong {color: var(--ink)}
+.tst-legend small {font-size: .8125rem}
+.tst-legend div {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tst-legend div span {color: var(--stamp)}
+.tst-space ol {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0,1fr));
+  align-items: stretch;
+  gap: 3px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.tst-space li {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 3px 0;
+  border-radius: 5px;
+  background: #202d3c;
+  font: 500 .8125rem/1.3 system-ui,sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.tst-space li:has(i) {
+  background: #354357;
+  box-shadow: inset 0 0 0 1px #73889f;
+}
+.tst-space li b {
+  width: 100%;
+  position: relative;
+  font-size: .875rem;
+  color: var(--ink);
+  text-align: center;
+}
+.tst-space li b i {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  color: white;
+  background: var(--party);
+  border: 1px solid var(--stamp);
+  font: 700 .75rem/1 sans-serif;
+}
+.tst-space li .ts-f0 {right: calc(50% + 7px)}
+.tst-space li .ts-f1 {left: calc(50% + 7px)}
+.tst-space li span {color: #d5dfe9}
+.tst-space li:nth-child(2n) span, .tst-space em {color: var(--gold)}
+.tst-space em {font-style: normal}
+.tst-space .tst-short {display: none}
+.tst-space em::after {content: "加轮"}
+.tst-zones {
+  grid-area: zones;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  border-left: 1px solid var(--edge);
+  font-size: .875rem;
+}
+.tst-zones strong {font-weight: 500; color: var(--muted)}
+.tst-zones span {color: #97d7c6; font-weight: 650}
+.tst-zones.ts-d3 span {color: var(--gold)}
+.tst-zones:is(.ts-d1,.ts-d2) span {color: #ff9a86}
+.ts-modal:has(.tst-scores) {width: min(520px,94vw)}
+.ts-modal .tst-scores p {
+  font-size: .9375rem;
+  line-height: 1.5;
+  color: #524e40;
+  margin: 10px 0 0;
+}
+.tst-scores table {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  text-align: center;
+  font-size: .9rem;
+  line-height: 1.4;
+}
+.tst-scores th, .tst-scores td {padding: 4px 1px}
+.tst-scores tbody {border-bottom: 1px solid #cfc5ab}
+.tst-scores thead th {background: #e7dcc3; color: #4b402b; font-weight: 600; padding-block: 7px}
+.tst-scores tbody th {font-weight: 650}
+.tst-scores tbody small {display: block; font-size: .8125rem; line-height: 1.5}
+.tst-scores tbody :is(.ts-f0,.ts-f1) {color: var(--party)}
+.tst-scores .tst-selected {background: #f8dfaa}
+@media (max-width: 1020px) {
+  .tst-space {padding-inline: 8px; gap: 8px}
+  .tst-space li {font-size: .75rem}
+}
+@media (max-width: 940px) {
+  .ts-wrap:has(> .ts-tracks) {
+    grid-template-rows: max-content minmax(290px,1fr) 145px var(--cards);
+    min-height: calc(606px + var(--cards));
+  }
+  .ts-tracks .ts-track {min-height: 60px}
+  .ts-tracks .ts-player {font-size: .8125rem}
+  .ts-tracks {grid-template-columns: minmax(0,1fr) 155px}
+  .tst-space em::after {content: none}
+  .tst-space .tst-long {display: none}
+  .tst-space .tst-short {display: inline}
+  .tst-legend small::after {content: ' · ＋加轮'}
+  .tst-space ol {gap: 2px}
+  .tst-space li b i {width: 15px; height: 15px}
+  .tst-space li .ts-f0 {right: calc(50% + 6px)}
+  .tst-space li .ts-f1 {left: calc(50% + 6px)}
+}
+@media (max-width: 720px) {
+  .ts-wrap:has(> .ts-tracks) {
+    grid-template-rows: max-content minmax(240px,1fr) 164px var(--cards);
+    min-height: 732px;
+  }
+  .ts-tracks {
+    grid-template-areas: "top" "zones" "space";
+    grid-template-columns: minmax(0,1fr);
+  }
+  .ts-tracks .ts-track {grid-template-rows: 45px 28px}
+  .ts-tracks .ts-player {font-size: .78rem}
+  .ts-tracks .ts-vp button {display: flex; align-items: center; gap: 4px}
+  .ts-tracks .ts-vp button span {gap: 2px}
+  .ts-tracks .ts-vp button svg {width: 12px; height: 12px}
+  .tst-zones {
+    border: 0;
+    border-bottom: 1px solid var(--edge);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 23px;
+    gap: 10px;
+    font-size: .8125rem;
+  }
+  .tst-space {grid-template-columns: minmax(0,1fr); gap: 3px; padding: 3px 5px 5px}
+  .tst-legend {
+    display: flex;
+    justify-content: space-between;
+    font-size: .8125rem;
+    gap: 4px;
+  }
+  .tst-legend small {font-size: .75rem}
+  .tst-legend div {gap: 8px}
+  .tst-space li {padding-block: 1px}
+  .tst-space li b {font-size: .8125rem}
+  .tst-space li b i {width: 14px; height: 14px}
+  .tst-space li .ts-f0 {right: calc(50% + 5px)}
+  .tst-space li .ts-f1 {left: calc(50% + 5px)}
+}
+@media (max-width: 380px) {
+  .ts-tracks .ts-vp button svg {display: none}
+  .tst-space {padding-inline: 2px}
+  .tst-legend {padding-inline: 2px; font-size: .75rem}
+  .tst-space ol {gap: 1px}
+  .tst-space li b i {border: 0; width: 12px}
+  .tst-scores table {font-size: .8125rem}
+  .tst-scores tbody small {font-size: .75rem}
+  .tst-scores th, .tst-scores td {padding-inline: 0}
+}
+@media (orientation:landscape) and (max-height:550px) {
+  .ts-wrap:has(> .ts-tracks) {
+    grid-template-rows: max-content minmax(260px,1fr) 120px;
+    min-height: 540px;
+  }
+}

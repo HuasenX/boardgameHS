@@ -129,7 +129,7 @@ function controls(room, readOnly, over) {
   const v = room.view
   if (over) {
     const r = room.result || v.result
-    const headline = room.status === 'expired' ? '房间已过期' :
+    const headline = !r && room.status === 'expired' ? '房间已过期' :
       r?.winner == null ? '和局' : r.winner === room.seat ? '你赢了' : '对手获胜'
     return `<div class="pt-end">${icon(room.status === 'expired' ? 'clock' : 'crown')}
       <div><b>${headline}</b><p>${escape(r?.reason || '已满 48 小时，房间已自动关闭。')}</p></div>

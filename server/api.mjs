@@ -151,28 +151,74 @@ async function authenticate(db, request, body, register) {
 
 const playerSeat = (row,id) => row.host_id === id ? row.host_seat : row.guest_id === id && id != null ? 1-row.host_seat : null
 // Expiry is a deadline, independent of traffic and server timers. Finished games stay finished.
-const statusOf = row => row.status !== 'finished' && row.expires_at <= Date.now() ? 'expired' : row.status
+const statusOf = (row,now=Date.now()) => row.status !== 'finished' && row.expires_at <= now ? 'expired' : row.status
+const playersOf = row => {
+  const opponent = row.ai ? '策略 AI' : row.guest
+  return row.host_seat ? [opponent,row.host] : [row.host,opponent]
+}
 
-const selectRooms = full => `SELECT r.id,r.game,r.host_seat,r.optional_cards,r.host_id,r.guest_id,r.ai,r.private,
-  r.created_at,r.expires_at,r.status,r.version,r.revision,r.result,h.name AS host,g.name AS guest
+// During simultaneous decisions neither player alone owes a move until the
+// other has submitted. During a nested event the chooser can differ from the
+// phasing player, and an out-of-turn optional action does not transfer the clock.
+function pendingSeat(game,state) {
+  if (game === 'twilight' && state.wait?.seat !== -1) return state.wait?.seat
+  if (game === 'twilight' || game === 'poles') {
+    const decisions = game === 'twilight' ? state.headlines : state.pending
+    const waiting = [0,1].filter(seat => decisions[seat] == null)
+    return waiting.length === 1 ? waiting[0] : null
+  }
+  return state.turn
+}
+
+function closedResult(row,kind,loser) {
+  if (loser !== 0 && loser !== 1)
+    return {kind,winner:null,reason:'房间已满 48 小时，双方都未提交本轮选择，本局判和。'}
+  const players = playersOf(row)
+  const reason = kind === 'timeout'
+    ? '房间已满 48 小时，' + players[loser] + ' 未完成当前行动，判负。'
+    : players[loser] + ' 认输。'
+  return {kind,winner:1-loser,reason:reason + players[1-loser] + ' 获胜。'}
+}
+
+const selectRooms = full => `SELECT r.id,r.game,r.host_seat,r.optional_cards,r.civil_war,r.host_id,r.guest_id,r.ai,r.private,
+  r.created_at,r.expires_at,r.status,r.version,r.revision,r.result,h.name AS host,g.name AS guest,
+  CASE WHEN r.game='twilight' AND r.status='playing' THEN json_extract(r.state,'$.draft.p') END AS drafting,
+  CASE WHEN r.game='twilight' AND r.status='playing' THEN json_extract(r.state,'$.draft.version') END AS public_version
   ${full ? ',r.state' : ''}
   FROM rooms r JOIN users h ON h.id=r.host_id LEFT JOIN users g ON g.id=r.guest_id`
 
-function present(row, userId, full = false) {
+function present(row, userId, full = false, now=Date.now()) {
   const seat = playerSeat(row, userId)
   const data = {
-    id:row.id, game:row.game, seat, status:statusOf(row),
-    players:row.host_seat ? [row.ai ? '策略 AI' : row.guest,row.host] : [row.host, row.ai ? '策略 AI' : row.guest],
-    hostSeat:row.host_seat,optional:!!row.optional_cards,
+    id:row.id, game:row.game, seat, status:statusOf(row,now),
+    players:playersOf(row),
+    hostSeat:row.host_seat,optional:!!row.optional_cards,civilWar:!!row.civil_war,
     ai:!!row.ai, private:!!row.private, version:row.version,
     createdAt:row.created_at, expiresAt:row.expires_at, result:JSON.parse(row.result)
   }
+  if (!data.result && row.drafting!=null && row.drafting!==seat && row.public_version!=null)
+    data.version=row.public_version
+  if (data.result?.kind === 'timeout') data.status = 'expired'
   if (full) {
     requireThat(seat !== null, 403, '请先加入房间')
     const game = games[row.game]
-    const state = JSON.parse(row.state)
+    const saved = JSON.parse(row.state)
+    const state = data.result?.kind && game.committed ? game.committed(saved) : saved
     data.view = state == null ? null : game.view(state, seat)
     data.logs = state == null ? [] : game.logs(state,seat)
+    if (data.result?.kind === 'resign' || data.result?.kind === 'timeout') {
+      // Freeze the existing private view. Do not resolve outstanding secret
+      // decisions or disclose an opponent's hidden selection to show a result.
+      data.view.result = data.result
+      if (data.view.legal) data.view.legal = []
+      if (data.view.options) {
+        data.view.options = []
+        data.view.retract = null
+        data.view.undo = null
+        data.view.prompt = data.result.reason
+      }
+      data.logs.push(data.result.reason)
+    }
   }
   return data
 }
@@ -184,8 +230,14 @@ async function listRooms(db, user) {
   const own = user && sql(db, query + ` WHERE r.host_id=? OR r.guest_id=?
     ORDER BY r.created_at DESC`, user.id, user.id)
   const [lobby, mine] = await db.batch(own ? [open, own] : [open])
+  const now = Date.now()
+  const rooms = []
+  for (const row of mine?.results || []) {
+    const resolved = await settleTimeout(db,row,user,now)
+    rooms.push(present(resolved,user.id,false,now))
+  }
   return json({
-    rooms:mine?.results.map(r => present(r,user.id)) || [],
+    rooms,
     public:lobby.results.map(r => present(r,user?.id)).filter(r => r.status === 'waiting')
   })
 }
@@ -194,8 +246,11 @@ async function loadRoom(db, id) {
   requireThat(row, 404, '找不到房间，请检查房间号')
   return row
 }
-async function roomResponse(db,id,user) {
-  return json({room:present(await loadRoom(db,id),user.id,true)})
+async function roomResponse(db,id,user,loaded) {
+  const row = loaded ?? await loadRoom(db,id)
+  requireThat(playerSeat(row,user.id) !== null,403,'请先加入房间')
+  const now = Date.now()
+  return json({room:present(await settleTimeout(db,row,user,now),user.id,true,now)})
 }
 
 // Randomized revision binds each snapshot to this specific write. In the same D1
@@ -206,6 +261,49 @@ async function commit(db, statement, id, revision, actor, command) {
     actor, Date.now(), JSON.stringify(command), id, revision)
   const [write] = await db.batch([statement,archive])
   return changed(write)
+}
+
+// Store an administrative result alongside the exact final game snapshot.
+// A resignation competes with moves via the same revision lock. At the
+// deadline only timeout can win the lock, never a late move or resignation.
+async function closeGame(db,row,user,result) {
+  const revision = secret(16)
+  const timeout = result.kind === 'timeout'
+  const now = Date.now()
+  const update = sql(db,`UPDATE rooms SET result=?,status='finished',version=version+1,revision=?
+    WHERE id=? AND revision=? AND status='playing' AND expires_at ${timeout ? '<=' : '>'} ?`,
+    JSON.stringify(result),revision,row.id,row.revision,now)
+  return commit(db,update,row.id,revision,user.id,{
+    type:result.kind,result,endedAt:timeout ? row.expires_at : now
+  })
+}
+
+// The deadline applies even with no browsers open. The first member to
+// request the room or their history persists the automatic ruling once.
+async function settleTimeout(db,row,user,now) {
+  if (row.status !== 'playing' || row.expires_at > now) return row
+  if (row.state === undefined) row = await loadRoom(db,row.id)
+  for (let retry=0; retry<4; retry++) {
+    if (row.status !== 'playing') return row
+    const loser = pendingSeat(row.game,JSON.parse(row.state))
+    const result = closedResult(row,'timeout',loser)
+    if (await closeGame(db,row,user,result))
+      return {...row,status:'finished',result:JSON.stringify(result),version:row.version+1}
+    row = await loadRoom(db,row.id)
+  }
+  throw new RequestError(409,'房间正在结算，请稍后重试')
+}
+
+async function resign(db,id,user) {
+  for (let retry=0; retry<4; retry++) {
+    const row = await loadRoom(db,id)
+    const seat = playerSeat(row,user.id)
+    requireThat(seat !== null,403,'只有对局中的玩家可以认输')
+    requireThat(statusOf(row) === 'playing',409,'只能在进行中的对局认输')
+    if (await closeGame(db,row,user,closedResult(row,'resign',seat)))
+      return roomResponse(db,id,user)
+  }
+  throw new RequestError(409,'房间刚刚更新，请刷新后重试')
 }
 function roomCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -228,19 +326,22 @@ async function createRoom(db,user,body) {
   const {ai=false, private:hidden=false} = body
   const hostSeat=body.game==='twilight' ? body.hostSeat??0 : 0
   const optional=body.game==='twilight' ? body.optional??true : false
-  requireThat([0,1].includes(hostSeat)&&typeof optional==='boolean',400,'游戏设置无效')
+  // Older clients and rooms keep the standard opening, even though the new
+  // lobby explicitly selects the Chinese Civil War variant by default.
+  const civilWar=body.game==='twilight' && body.civilWar!==undefined ? body.civilWar : false
+  requireThat([0,1].includes(hostSeat)&&typeof optional==='boolean'&&typeof civilWar==='boolean',400,'游戏设置无效')
   requireThat(typeof ai === 'boolean' && typeof hidden === 'boolean', 400, '房间选项错误')
   requireThat(!ai || typeof game.bot === 'function', 400, '这款游戏暂不支持 AI')
   await throttle(db, 'create', String(user.id), 20, 60_000)
   const now = Date.now()
-  const state = ai ? JSON.stringify(playBot(game,game.create({optional}),1-hostSeat)) : null
+  const state = ai ? JSON.stringify(playBot(game,game.create({optional,civilWar}),1-hostSeat)) : null
   for (let retry=0; retry<4; retry++) {
     const id = roomCode(), revision = secret(16)
     const insert = sql(db, `INSERT INTO rooms
-      (id,game,host_id,ai,private,created_at,expires_at,status,version,revision,state,host_seat,optional_cards)
-      VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
+      (id,game,host_id,ai,private,created_at,expires_at,status,version,revision,state,host_seat,optional_cards,civil_war)
+      VALUES(?,?,?,?,?,?,?,?,1,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
       id, body.game, user.id, +ai, +(ai || hidden), now, now+ROOM_LIFETIME,
-      ai ? 'playing' : 'waiting', revision, state, hostSeat,+optional)
+      ai ? 'playing' : 'waiting', revision, state, hostSeat,+optional,+civilWar)
     if (await commit(db, insert, id, revision, user.id, {type:'create'}))
       return roomResponse(db,id,user)
   }
@@ -250,12 +351,12 @@ async function createRoom(db,user,body) {
 async function join(db, id, user) {
   await throttle(db,'join',String(user.id),40,60_000)
   const row = await loadRoom(db,id)
-  if (playerSeat(row,user.id) !== null) return json({room:present(row,user.id,true)})
+  if (playerSeat(row,user.id) !== null) return roomResponse(db,id,user,row)
   requireThat(statusOf(row) === 'waiting', 409, '房间已满或已关闭')
   const revision = secret(16)
   const update = sql(db, `UPDATE rooms SET guest_id=?,status='playing',state=?,
     version=version+1,revision=? WHERE id=? AND status='waiting' AND expires_at>? AND revision=?`,
-    user.id, JSON.stringify(games[row.game].create({optional:!!row.optional_cards})), revision, id, Date.now(), row.revision)
+    user.id, JSON.stringify(games[row.game].create({optional:!!row.optional_cards,civilWar:!!row.civil_war})), revision, id, Date.now(), row.revision)
   if (!await commit(db,update,id,revision,user.id,{type:'join'})) {
     const current = await loadRoom(db,id)
     requireThat(playerSeat(current,user.id) !== null,409,'房间已满或已关闭')
@@ -287,6 +388,7 @@ async function play(db, id, user, action) {
     }
     // Plan at the start of the round, before the human has submitted anything.
     if (row.ai) next = playBot(game,next,1-row.host_seat)
+    if(row.game==='twilight'&&next.draft)next.draft.version??=row.version
     const result = game.result(next)
     const revision = secret(16)
     const update = sql(db, `UPDATE rooms SET state=?,result=?,status=?,version=version+1,revision=?
@@ -319,13 +421,14 @@ async function route(request, db) {
   requireThat(user,401,'请先登录')
   if (post && path === '/api/rooms') return createRoom(db,user,body)
 
-  const match = /^\/api\/rooms\/([a-zA-Z0-9]{6})(?:\/(join|cancel|play))?$/.exec(path)
+  const match = /^\/api\/rooms\/([a-zA-Z0-9]{6})(?:\/(join|cancel|play|resign))?$/.exec(path)
   requireThat(match,404,'找不到此地址')
   const id = match[1].toUpperCase()
   const operation = match[2]
   if (!post && !operation) return roomResponse(db,id,user)
   if (post && operation === 'join') return join(db,id,user)
   if (post && operation === 'cancel') return cancel(db,id,user)
+  if (post && operation === 'resign') return resign(db,id,user)
   if (post && operation === 'play') return play(db,id,user,body.action)
   throw new RequestError(405,'不支持此请求方式')
 }
