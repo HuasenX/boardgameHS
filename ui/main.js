@@ -3,14 +3,17 @@ import { games } from '../games/index.mjs'
 import * as twilight from './ts.js'
 import * as poles from './table.js'
 import * as classic from './classic.js'
+import { extraCatalogue } from './extra-catalogue.js'
 
 const catalogue = {
   twilight:{title:'冷战热斗',type:'策略',time:'120–180',level:'困难',line:'执掌美国或苏联，在十个回合的历史事件与全球博弈中争夺影响力。',cover:'space',poster:'poles',ui:twilight},
   poles: {title:'两极之间',type:'策略',time:'10–15',level:'中等',line:'回到冷战年代，在六大洲秘密部署影响力，争夺世界格局的主导权。',cover:'space',ui:poles},
   gomoku:{title:'五子棋',type:'棋类',time:'5–10',level:'简单',line:'方寸棋盘，黑白交锋。抢先连成五子，在攻守转换间赢下棋局。',ui:classic},
-  reversi:{title:'黑白棋',type:'棋类',time:'10–20',level:'中等',line:'夹击对手，翻转棋子。巧妙占领四角，让最后一步也能改变全局。',ui:classic}
+  reversi:{title:'黑白棋',type:'棋类',time:'10–20',level:'中等',line:'夹击对手，翻转棋子。巧妙占领四角，让最后一步也能改变全局。',ui:classic},
+  ...extraCatalogue
 }
 const ids=Object.keys(catalogue).filter(k=>k!=='poles')
+const groupGame=k=>games[k]?.maxPlayers>2
 const paths={
   home:'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z',
   rooms:'M9 13a4 4 0 1 0 0-8 4 4 0 1 0 0 8ZM2 21v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 5a4 4 0 0 1 0 8M18 15a5 5 0 0 1 4 5v1',
@@ -57,7 +60,7 @@ async function api(path,body,extra={},signal){
   return d
 }
 const cover=k=>`<img class="cover" src="/art/${catalogue[k].cover||k}.webp" alt="">`
-const meta=g=>`<span class="meta"><span>${icon('rooms',17)}2 人</span><span>${icon('clock',16)}${g.time} 分钟</span><span>${icon('level',16)}${g.level}</span></span>`
+const meta=k=>`<span class="meta"><span>${icon('rooms',17)}${groupGame(k)?'2–'+games[k].maxPlayers:'2'} 人</span><span>${icon('clock',16)}${catalogue[k].time} 分钟</span><span>${icon('level',16)}${catalogue[k].level}</span></span>`
 const joinBtn=()=>button('join',icon('enter')+'加入房间','outline join')
 function header(){
   document.body.classList.remove('playing')
@@ -68,7 +71,7 @@ function featured(){
   const k=ids[data.index],g=catalogue[k]
   $('#hero').innerHTML=`<img class="poster" src="/art/${g.poster||k}.webp" alt=""><div class="wash"></div>
     <div class="heroContent"><div class="label">${icon('star',15,true)}精选游戏</div>
-    <h1>${g.title}</h1>${meta(g)}<p>${g.line}</p>
+    <h1>${g.title}</h1>${meta(k)}<p>${g.line}</p>
     <div class="actions">${button('create:'+k,icon('plus',21)+'创建房间','primary')+button('ai:'+k,icon('bot',21)+'人机对战','outline')}</div></div>
     <div class="slides">${ids.map((id,i)=>`<button class="dot ${i===data.index?'on':''}" type="button" data-do="slide:${i}" aria-label="${catalogue[id].title}"></button>`).join('')}</div>
     <div class="sliderNav">${button('prev',icon('left',20),'glass','aria-label="上一款"')+button('next',icon('right',20),'glass','aria-label="下一款"')}</div>`
@@ -85,7 +88,7 @@ function cards(){
   $('#games').innerHTML=visible.map(k=>{
     const g=catalogue[k],active=liked.includes(k)
     return `<article class="gameCard">
-      <button class="cardBody" data-do="details:${k}">${cover(k)}<span class="cardInfo"><span class="name">${g.title}<small class="tag ${k}">${g.type}</small></span>${meta(g)}</span></button>
+      <button class="cardBody" data-do="details:${k}">${cover(k)}<span class="cardInfo"><span class="name">${g.title}<small class="tag ${k}">${g.type}</small></span>${meta(k)}</span></button>
       ${button('like:'+k,icon('heart',18,active),'glass heart '+(active?'liked':''),`aria-pressed="${active}" aria-label="${active?'取消收藏':'收藏'}${g.title}"`)}
     </article>`
   }).join('')||`<div class="empty">${data.q?'没有找到匹配的游戏':'点击游戏封面上的爱心来收藏游戏'}</div>`
@@ -141,7 +144,7 @@ function auth(mode,then){
       if(data.page==='room')return route()
       header()
       if(data.page==='home')cards()
-      else await list(locationKey)
+      else await sync(locationKey)
       if(then)await then()
     },`<div class="switch">${reg?'已有账号？':'还没有账号？'}${button('switch:'+(reg?'login':'register'),reg?'去登录':'免费注册','link')}</div>`)
 }
@@ -149,7 +152,7 @@ function withUser(callback){return data.user?callback():auth('login',callback)}
 function details(k,onlyRules=false){
   const g=catalogue[k]
   const rules=games[k].rules.split('\n').map(p=>`<p>${esc(p).replace(/^(.+?)｜/,'<strong>$1</strong>　')}</p>`).join('')
-  modal(g.title+(onlyRules?' · 规则':''),`${onlyRules?'':cover(k)+meta(g)}<div class="rules">${rules}</div>${onlyRules?'':`<div class="actions">${button('create:'+k,icon('plus')+'创建房间','primary')+button('ai:'+k,icon('bot')+'人机对战','outline')}</div>`}`)
+  modal(g.title+(onlyRules?' · 规则':''),`${onlyRules?'':cover(k)+meta(k)}<div class="rules">${rules}</div>${onlyRules?'':`<div class="actions">${button('create:'+k,icon('plus')+'创建房间','primary')+button('ai:'+k,icon('bot')+'人机对战','outline')}</div>`}`)
 }
 const settings=()=>`<div id="tsSettings"><label>我的阵营<select name="hostSeat"><option value="0">苏联 · 红方</option><option value="1">美国 · 蓝方</option></select></label>
     <label>牌组<select name="deck"><option value="full">豪华版 · 含 7 张可选牌（110 张）</option><option value="base">标准牌组（103 张）</option></select></label>
@@ -157,15 +160,39 @@ const settings=()=>`<div id="tsSettings"><label>我的阵营<select name="hostSe
     <p class="hint" id="chinaRule">内战变体中，苏联须在中国累计投入 3 点影响力才能取得中国牌。标准规则下，苏联开局即持有中国牌。</p></div>`
 const variants=f=>({hostSeat:Number(f.hostSeat||0),optional:f.deck==='full',civilWar:f.civilWar==='yes'})
 const twilightSettings=r=>`${r.optional?110:103} 张牌 · ${r.civilWar?'中国内战变体':'标准规则'}`
+function capacityField(k,solo=false){
+  if(!groupGame(k))return ''
+  const max=games[k].maxPlayers
+  const options=Array.from({length:max-1},(_,i)=>{
+    const n=i+2
+    return `<option value="${n}" ${n===max?'selected':''}>${n} 人${solo?' · 你和 '+(n-1)+' 名 AI':''}</option>`
+  })
+  return `<label>本局人数<select name="capacity">${options.join('')}</select></label>`
+}
+function soloGame(k){
+  if(k==='twilight')return form('冷战热斗 · 人机对战',settings(),'开始游戏',f=>start({game:k,ai:true,...variants(f)}))
+  if(!groupGame(k))return start({game:k,ai:true})
+  form(catalogue[k].title+' · 人机对战',capacityField(k,true)+
+    '<p class="hint">其余席位由 AI 入座。想邀请好友一起对战 AI，可在「创建房间」中组桌。</p>',
+    '开始游戏',f=>start({game:k,ai:true,private:true,capacity:Number(f.capacity)}))
+}
 function create(k){
   form('创建房间',`<label>游戏<select name="game">${ids.map(id=>`<option value="${id}" ${k===id?'selected':''}>${catalogue[id].title}</option>`).join('')}</select></label>
+    <div class="capacityField"></div>
     ${settings()}<fieldset><legend>谁可以加入？</legend>
       <label><input type="radio" name="privacy" value="yes" checked>${icon('lock')}仅限房间号或邀请链接</label>
       <label><input type="radio" name="privacy" value="no">${icon('globe')}在公开房间中显示</label>
-    </fieldset><p class="hint">两人到齐后自动开始。房间创建满 48 小时后关闭，待行动的一方判负。若双方需同时选择且均未提交，则判和局。未开局不计胜负。</p>`,
-    '创建房间',async f=>start({game:f.game,ai:false,private:f.privacy==='yes',...(f.game==='twilight'?variants(f):{})}))
+    </fieldset><p class="hint" id="createHint"></p>`,
+    '创建房间',f=>start({game:f.game,ai:false,private:f.privacy==='yes',
+      ...(groupGame(f.game)?{capacity:Number(f.capacity)}:{}),...(f.game==='twilight'?variants(f):{})}))
   const select=dlg.querySelector('[name=game]')
-  select.onchange=()=>{$('#tsSettings').hidden=select.value!=='twilight'}
+  select.onchange=()=>{
+    $('#tsSettings').hidden=select.value!=='twilight'
+    dlg.querySelector('.capacityField').innerHTML=capacityField(select.value)
+    $('#createHint').textContent=groupGame(select.value)
+      ? '建房后可邀请好友，或在空位添加 AI。满员后由房主开始游戏。房间创建满 48 小时后关闭，未开局不计胜负，已开局则待行动的玩家判负。'
+      : '两人到齐后自动开始。房间创建满 48 小时后关闭，待行动的一方判负。若双方需同时选择且均未提交，则判和局。未开局不计胜负。'
+  }
   select.onchange()
 }
 async function start(settings){
@@ -191,16 +218,31 @@ function join(id=''){
 
 const expires=r=>new Date(r.expiresAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 const statuses={waiting:'等待加入',playing:'进行中',expired:'已关闭',finished:'已结束'}
+function roomOutcome(r){
+  const result=r.result
+  if(!result)return statuses[r.status]
+  if(result.loser===r.seat)return '落败'
+  if(result.winners?.length){
+    if(!result.winners.includes(r.seat))return '落败'
+    return result.winners.length>1?'共同获胜':'胜利'
+  }
+  return result.winner==null?'平局':r.seat===result.winner?'胜利':'落败'
+}
+function roster(r){
+  if(!groupGame(r.game))return esc(r.players[r.hostSeat])+(r.players[1-r.hostSeat]?' · '+esc(r.players[1-r.hostSeat]):' · 等待对手')
+  const count=r.players.filter(Boolean).length
+  return `${count}/${r.capacity} 人 · ${r.players.filter(Boolean).map(esc).join('、')}`
+}
 function roomItem(r){
   const g=catalogue[r.game]
   const end=r.result
   const manage=data.page==='mine'&&r.seat!==null
     ? r.status==='playing'?button('resign:'+r.id,'认输并关闭','link')
-      :r.status==='waiting'?button('cancel:'+r.id,'解散房间','link'):''
+      :r.status==='waiting'?(r.hostSeat===r.seat?button('cancel:'+r.id,'解散房间','link'):button('leave:'+r.id,'退出房间','link')):''
     :''
-  const title=end?end.winner===null?'平局':r.seat===end.winner?'胜利':'落败':statuses[r.status]
+  const title=r.status==='waiting'&&groupGame(r.game)&&r.players.every(Boolean)?'等待开局':roomOutcome(r)
   return `<div class="entry">${cover(r.game)}<div><b>${g.title} <span class="tag ${r.status}">${title}</span></b>
-    <p>${esc(r.players[r.hostSeat])} ${r.players[1-r.hostSeat]?' · '+esc(r.players[1-r.hostSeat]):' · 等待对手'}</p>
+    <p>${roster(r)}</p>
     <p>#${r.id} ${r.game==='twilight'?' · '+twilightSettings(r)+' · '+((r.seat??(1-r.hostSeat))?'美国':'苏联'):''} ${['playing','waiting'].includes(r.status)?' · '+expires(r)+' 截止':''}</p>
     ${end?.kind?'<p>'+esc(end.reason)+'</p>':manage}
   </div>${button('open:'+r.id,r.seat===null?'加入房间':r.status==='playing'?'继续游戏':r.status==='waiting'?'进入房间':'查看记录',r.seat===null||r.status==='playing'?'primary':'outline')}</div>`
@@ -215,13 +257,68 @@ async function list(seq,signal){
   const box=$('#rooms')
   if(mine&&!data.user){box.innerHTML=`<div class="empty">${icon('history',36)}登录后即可继续未完成的游戏，查看过往对局。${button('login','登录','primary')}</div>`;return}
   const fresh=await api('rooms?scope='+(mine?'mine':'public'),undefined,{},signal)
-  if(locationKey!==seq||signal.aborted)return
+  if(locationKey!==seq||signal?.aborted)return
   const items=mine?fresh.rooms:fresh.public
   const html=items.length?items.map(roomItem).join(''):`<div class="empty">${icon(mine?'history':'rooms',38)}${mine?'还没有对局，去大厅选一款游戏吧。':'暂无等待加入的公开房间'}${mine?button('home','去游戏大厅','outline'):joinBtn()}</div>`
   const changed=html!==data.listing
   if(changed)box.innerHTML=html
   data.listing=html
   return changed
+}
+function groupLobby(room){
+  const host=room.seat===room.hostSeat
+  const missing=room.players.filter(player=>!player).length
+  const status=missing?'还差 '+missing+' 人':host?'已满员，可以开局':'已满员，等待房主开局'
+  const seats=room.players.map((player,seat)=>{
+    const bot=room.bots.includes(seat)
+    const kind=bot?'bot':player?'human':'open'
+    const action=host&&(!player||bot)?button((bot?'removeBot:':'addBot:')+seat,
+      bot?'移除 AI':icon('bot',17)+'添加 AI',bot?'subtle':'outline',
+      `aria-label="${seat+1} 号位${bot?'移除':'添加'} AI"`):''
+    const tags=[seat===room.hostSeat?'房主':'',seat===room.seat?'我':''].filter(Boolean).join(' · ')
+    return `<li class="groupSeat ${kind}">
+      <span class="seatNumber" aria-label="${seat+1} 号位">${seat+1}</span>
+      <strong>${player?esc(player):'等待加入'}</strong>
+      ${tags?`<span class="tag">${tags}</span>`:''}${action}</li>`
+  })
+  return `<section id="groupLobby" class="wrap" aria-labelledby="groupTitle">
+    <div class="groupHead">
+      <h2 id="groupTitle">${catalogue[room.game].title}</h2>
+      ${button('rules:'+room.game,icon('book',17)+'规则','subtle')}
+    </div>
+    <div class="groupInvite">
+      <div><span>${room.private?'私密':'公开'}房间</span>${button('code',room.id+icon('copy',17),'subtle','aria-label="复制房间号 '+room.id+'"')}</div>
+      ${button('invite',icon('copy',17)+'复制邀请链接','outline',missing?'':'disabled')}
+    </div>
+    <div class="groupStatus" role="status"><b>${icon('rooms',18)}${room.capacity-missing} / ${room.capacity} 人</b><span>${status}</span></div>
+    <ol aria-label="玩家席位">${seats.join('')}</ol>
+    ${host?button('begin','开始游戏','primary wide',missing?'disabled':''):''}
+    <p class="hint">${missing?(host?'可以等待好友加入，也可以用 AI 补足空位。':'玩家到齐后由房主开始。'):''}房间将于 ${expires(room)} 关闭。</p>
+    <div class="groupExit">${button('mine','返回我的对局','link')}
+      ${host?button('cancel','解散房间','link'):button('leave:'+room.id,'退出房间','link')}</div>
+  </section>`
+}
+
+async function groupCommand(operation,payload={}){
+  const current=data.room,seq=locationKey
+  const lobby=$('#groupLobby,.waiting')
+  if(!lobby||lobby.hasAttribute('aria-busy'))return
+  lobby.setAttribute('aria-busy','true')
+  stopSync()
+  try{
+    const {room}=await api('rooms/'+current.id+'/'+operation,{...payload,version:current.version})
+    if(seq!==locationKey)return
+    stopSync()
+    showRoom(room)
+    $('#connection').hidden=true
+    scheduleRoom(seq)
+  }catch(error){
+    if(seq===locationKey){
+      // The guest list may have changed, or a response may have been lost.
+      sync(seq,true)
+      throw error
+    }
+  }finally{lobby.removeAttribute('aria-busy')}
 }
 function showRoom(room){
   const r=data.room
@@ -235,12 +332,19 @@ function showRoom(room){
   if(waiting){
     header()
     const closed=room.status==='expired'
+    if(!closed&&groupGame(k)){
+      main.innerHTML=groupLobby(room)
+      return
+    }
     main.innerHTML=`<div class="wrap waiting">${cover(k)}<h2>${g.title} · ${closed?'房间已关闭':'等待对手加入'}</h2>${k==='twilight'?`<p>你执${room.seat?'美国（蓝）':'苏联（红）'} · ${twilightSettings(room)}</p>`:''}
     ${closed?button('home','返回大厅','primary'):`<p>${room.private?'将房间号或邀请链接发给好友':'已在公开房间显示，也可直接邀请好友'}</p><div class="roomCode">${room.id}${button('code',icon('copy',21),'subtle','aria-label="复制房间号"')}</div>
     <div class="actions">${button('invite',icon('copy')+'复制邀请链接','primary')+button('rules:'+k,icon('book')+'游戏规则','outline')}</div>
-    <p class="hint">对手加入后自动开始，可从“我的对局”返回。<br>房间将于 ${expires(room)} 关闭。</p>${button('cancel','解散房间','link')}`}</div>`
+    <p class="hint">对手加入后自动开始，可从“我的对局”返回。<br>房间将于 ${expires(room)} 关闭。</p>
+    <div class="actions">${room.hostSeat===room.seat&&typeof games[k].bot==='function'?button('addBot:'+(1-room.hostSeat),icon('bot')+'与 AI 开始','subtle'):''}
+    ${button('cancel','解散房间','link')}</div>`}</div>`
     return
   }
+  if(r?.status==='waiting'&&dlg.open)dlg.close()
   if(!r||r.status!==room.status||!$('#table')){
     topbar.innerHTML=`<div class="tableBar" ${k==='twilight'?'id="ts-room-bar" hidden':''}>${button('home',icon('left',18)+'大厅','subtle')}<i></i><strong>${g.title}</strong>
     ${button('code','#'+room.id+icon('copy',15),'subtle roomId','aria-label="复制房间号"')}
@@ -281,7 +385,7 @@ function stopSync(){
 function scheduleRoom(seq){
   const room=data.room
   if(!room||document.hidden||seq!==locationKey||!['waiting','playing'].includes(room.status))return
-  const delay=room.ai?30000:waitingForOpponent(room)?1500:9000
+  const delay=room.status==='waiting'?1500:room.ai?30000:waitingForOpponent(room)?1500:9000
   const untilExpiry=room.expiresAt-Date.now()
   const ms=untilExpiry>0?Math.min(delay,untilExpiry+50):delay
   timer=setTimeout(()=>sync(seq),ms)
@@ -353,9 +457,10 @@ function route(){
 async function act(action,k){
   switch(action){
     case 'home':location.hash='home';break
+    case 'mine':location.hash='mine';break
     case 'account':modal('我的账号',`<p>${esc(data.user)}</p>${button('logout','退出登录','outline wide')}`);break
     case 'logout':await api('logout',{});data.user=null;dlg.close();location.hash='home';route();break
-    case 'about':modal('关于同桌','<div class="rules"><p>同桌是免费的开源双人桌游平台。选择游戏即可邀请朋友或挑战 AI。账号和对局保存在服务器，收藏仅保存在本设备。</p><p>离开页面不会结束游戏。确认认输后，对手获胜。房间从创建起满 48 小时自动关闭。尚未开局不计胜负，已开局则待行动的一方判负。双方需同时提交且都未提交时判和局。可在“我的对局”中查看记录。</p><p><a class="link" href="https://github.com/HuasenX/boardgameHS" target="_blank" rel="noopener noreferrer">查看开源代码</a> · MIT 许可。地图数据来自 Natural Earth，标题字体为 Noto Serif CJK。大厅插画为生成作品。《冷战热斗》原作设计为 Ananda Gupta 与 Jason Matthews，卡图取自用户提供的 1960 风格卡表。本站为非官方学习项目，中文说明根据所提供的英文资料译写。</p></div>');break
+    case 'about':modal('关于同桌','<div class="rules"><p>同桌是免费的开源桌游平台。选择游戏即可邀请朋友或挑战 AI。账号和对局保存在服务器，收藏仅保存在本设备。</p><p>离开页面不会结束游戏。确认认输后，认输者判负，本局结束。房间从创建起满 48 小时自动关闭。尚未开局不计胜负，已开局则待行动的一方判负。双方需同时提交且都未提交时判和局。可在“我的对局”中查看记录。</p><p><a class="link" href="https://github.com/HuasenX/boardgameHS" target="_blank" rel="noopener noreferrer">查看开源代码</a> · MIT 许可。地图数据来自 Natural Earth，标题字体为 Noto Serif CJK。大厅插画为生成作品。《冷战热斗》原作设计为 Ananda Gupta 与 Jason Matthews，卡图取自用户提供的 1960 风格卡表。本站为非官方学习项目，中文说明根据所提供的英文资料译写。</p></div>');break
     case 'close':dlg.close();break
     case 'login':case 'register':auth(action);break
     case 'switch':auth(k,afterLogin);break
@@ -368,16 +473,21 @@ async function act(action,k){
       localStorage.setItem('favorites:'+data.user,JSON.stringify([...a]));cards();break
     }
     case 'create':withUser(()=>create(k));break
-    case 'ai':await withUser(()=>k==='twilight'?form('冷战热斗 · 人机对战',settings(),'开始游戏',f=>start({game:k,ai:true,...variants(f)})):start({game:k,ai:true}));break
+    case 'ai':await withUser(()=>soloGame(k));break
+    case 'addBot':case 'removeBot':await groupCommand('bot',{seat:Number(k),add:action==='addBot'});break
+    case 'begin':await groupCommand('start');break
     case 'join':join();break
     case 'accept':case 'open':await withUser(async()=>{
       const {room}=await api('rooms/'+k+'/join',{})
       openRoom(room.id)
     });break
-    case 'cancel':{
+    case 'leave':case 'cancel':{
       const id=k||data.room.id,seq=locationKey
-      form('解散房间 #'+id,'<p>房间尚未开局，解散后邀请链接将失效，不计胜负。</p>','确认解散',async()=>{
-        await api('rooms/'+id+'/cancel',{})
+      const leave=action==='leave'
+      const verb=leave?'退出':'解散'
+      const note=leave?'退出后你的席位将留给其他玩家。只想暂时离开，可直接返回大厅，保留座位。':'房间尚未开局，解散后邀请链接将失效，不计胜负。'
+      form(verb+'房间 #'+id,'<p>'+note+'</p>','确认'+verb,async()=>{
+        await api('rooms/'+id+'/'+action,{})
         if(seq!==locationKey)return
         if(location.hash==='#mine')route()
         else location.hash='mine'
@@ -385,7 +495,7 @@ async function act(action,k){
     }
     case 'resign':
       modal('认输并关闭房间 #'+k+'？',
-        '<p><strong>确认后你将判负，对手获胜。</strong> 本局会立即结束，无法撤销。你仍可在“我的对局”查看记录。</p>'+
+        '<p><strong>确认后你将判负。</strong> 本局会立即结束，无法撤销。你仍可在“我的对局”查看记录。</p>'+
         '<p class="hint">如果只想暂停，直接返回大厅或关闭网页即可。房间从创建时起保留 48 小时。</p>'+
         '<div class="actions">'+button('close','取消','outline','autofocus')+button('confirmResign:'+k,'确认认输','primary')+'</div>')
       break

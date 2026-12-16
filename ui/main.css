@@ -191,3 +191,55 @@ input[type=radio]{accent-color:var(--green);width:18px;height:18px;margin:0}
   .tableBar{gap:3px}.tableBar .btn svg{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.capacityField label{display:block;font-weight:600;margin:16px 0}
+.entry>div{min-width:0}
+.entry>.btn,.entry>.cover{flex-shrink:0}
+#groupLobby{
+  width:min(560px,92%);margin:clamp(16px,4vh,46px) auto;
+  padding:clamp(16px,4vw,28px);border-radius:18px;border:1px solid var(--border);
+  background:white;box-shadow:0 3px 20px #23463c0d
+}
+.groupHead,.groupInvite,.groupInvite>div,.groupStatus,.groupStatus b,.groupSeat,.groupExit{
+  display:flex;align-items:center;gap:10px
+}
+.groupHead,.groupInvite,.groupStatus,.groupExit{justify-content:space-between}
+.groupHead .btn{margin-right:-8px}
+.groupInvite{padding:12px 14px;background:#edf5f1;border-radius:12px;margin-top:12px;flex-wrap:wrap}
+.groupInvite>div{gap:3px;flex-wrap:wrap}
+.groupInvite span{font-size:.89rem;color:#425f55}
+.groupInvite .subtle{font:700 1.32rem/1.2 monospace;letter-spacing:.06em;color:var(--green);padding:0 5px}
+.groupInvite .outline{padding:0 12px;font-size:.9rem}
+.groupStatus{margin:22px 0 9px;color:var(--green);font-size:.95rem}
+.groupStatus b{color:var(--deep);gap:8px;font-variant-numeric:tabular-nums}
+#groupLobby ol{padding:0;margin:0;list-style:none}
+.groupSeat{min-height:58px;padding:8px 0;border-top:1px solid #e3e9e6}
+.seatNumber{border-radius:50%;flex:0 0 33px;height:33px;display:grid;place-items:center;font-weight:700;font-size:.93rem;background:#deeee8;color:#155a49}
+.groupSeat strong{min-width:0;overflow-wrap:anywhere;font-weight:600}
+.groupSeat .tag,.groupSeat .btn{margin-left:auto;flex-shrink:0}
+.groupSeat .btn{padding:0 12px;font-size:.9rem}
+.groupSeat.open .seatNumber{background:transparent;color:var(--muted);border:1px dashed #9caea5}
+.groupSeat.open strong{color:var(--muted);font-weight:400}
+.groupSeat.bot .seatNumber{background:#e9e9f7;color:#565187}
+.groupSeat.bot .subtle{color:var(--muted)}
+#groupLobby[aria-busy] .groupSeat .btn,#groupLobby[aria-busy] .wide{opacity:.6;cursor:progress}
+#groupLobby .hint{margin:12px 0;font-size:.9rem}
+.groupExit{border-top:1px solid #e3e9e6;padding-top:9px}
+.groupExit .btn{min-height:40px;font-size:.9rem}
+.groupExit .btn:last-child{color:#874638}
+@media(max-width:520px){
+  .groupInvite{padding:9px 10px;gap:6px}
+  .groupInvite>div{flex-direction:column;align-items:flex-start;gap:0}
+  .groupInvite .subtle{font-size:1.17rem;padding:0;min-height:34px}
+  .groupInvite .outline,.groupSeat .btn{gap:5px;padding:0 9px}
+  .groupStatus{margin-top:16px}
+  #groupLobby .wide{margin-top:6px}
+  .groupSeat{gap:8px;padding:6px 0;min-height:54px}
+  .groupSeat .tag{white-space:nowrap}
+}
+@media(max-width:360px){
+  .groupInvite .outline svg{display:none}
+  .groupInvite .outline,.groupSeat .btn{padding:0 6px}
+  .groupInvite .subtle{font-size:1.07rem}
+  .cardInfo .meta{gap:9px;font-size:.84rem}
+}
