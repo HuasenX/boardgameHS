@@ -236,7 +236,7 @@ function showRoom(room){
     return
   }
   if(!r||r.status!==room.status||!$('#table')){
-    topbar.innerHTML=`<div class="tableBar">${button('home',icon('left',18)+'大厅','subtle')}<i></i><strong>${g.title}</strong>
+    topbar.innerHTML=`<div class="tableBar" ${k==='twilight'?'id="ts-room-bar" hidden':''}>${button('home',icon('left',18)+'大厅','subtle')}<i></i><strong>${g.title}</strong>
     ${button('code','#'+room.id+icon('copy',15),'subtle roomId','aria-label="复制房间号"')}
     <small>${room.status==='playing'?expires(room)+' 截止':room.result?.kind==='timeout'?'超时结算':statuses[room.status]}</small>${button('rules:'+k,icon('book',18)+'规则','subtle')}
     ${room.status==='playing'?button('resign:'+room.id,'认输','subtle','aria-label="认输并关闭房间"'):''}</div>`

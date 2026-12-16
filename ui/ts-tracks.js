@@ -9,7 +9,7 @@ function player(room, i) {
   const v = room.view
   return `<div class="ts-player ts-f${i}">
     <div><b>${sides[i]}${room.seat===i?' · 我':''}</b><strong>${esc(room.players[i])}</strong></div>
-    <span>手牌 ${v.handSizes[i]}　军 ${v.mil[i]}　太空 ${v.space[i]}</span>
+    <span>手牌 ${v.handSizes[i]}　军 ${v.mil[i]}</span>
   </div>`
 }
 
@@ -45,7 +45,7 @@ function race(v) {
     const status = at===8 ? '已完成' : used+'/'+Math.max(limit,used)+' 次'
     return `<span class="ts-f${i}" aria-label="${name}在第 ${at} 格，本回合尝试 ${used} 次">${name[0]} ${status}</span>`
   }).join('')
-  return `<section class="tst-space" aria-label="太空竞赛">
+  return `<section class="tst-space" id="ts-race" hidden aria-label="太空竞赛">
     <div class="tst-legend">
       <strong>太空竞赛</strong><small>先到 / 后到 VP</small>
       <div title="本回合已尝试次数与上限">${tries}</div>
@@ -56,10 +56,10 @@ function race(v) {
 
 function restrictions(level) {
   const zones = ['', '', '欧洲、亚洲、中东', '欧洲、亚洲', '欧洲', '无地区限制']
-  return `<div class="tst-zones ts-d${level}">
+  return `<span class="tst-zones ts-d${level}" title="政变与调整阵营禁区">
     ${level===1 ? '<strong>核战爆发</strong><span>当前行动方落败</span>' :
-      '<strong>政变与调整阵营禁区</strong><span>'+zones[level]+'</span>'}
-  </div>`
+      '<span>'+(level<5?'禁区 · ':'')+zones[level]+'</span>'}
+  </span>`
 }
 
 export function tracks(room) {
@@ -73,6 +73,9 @@ export function tracks(room) {
   const position = Math.max(0,Math.min(100,50+v.vp*2.5))
   return `<div class="ts-tracks">
     <section class="ts-track" aria-label="对局进度">
+      <button type="button" class="tst-fold" data-fold="room" aria-controls="ts-room-bar" aria-expanded="false" title="大厅、规则、房间号与认输">
+        <svg aria-hidden="true" width="18" height="16" viewBox="0 0 18 16" stroke="currentColor" stroke-width="1.7"><path d="M1 3H17M1 8H17M1 13H17"/></svg>房间
+      </button>
       ${player(room,0)}
       <div class="ts-numbers">
         <span class="tst-turn" title="${rounds}">回合 ${v.turn} / 10<b>${phase}</b></span>
@@ -82,12 +85,14 @@ export function tracks(room) {
           </button>
           <i style="--vp:${position}%"></i>
         </span>
-        <span class="ts-def ts-d${v.defcon}">DEFCON<b>${v.defcon}</b></span>
+        <span class="ts-def ts-d${v.defcon}"><span>DEFCON <b>${v.defcon}</b></span>${restrictions(v.defcon)}</span>
       </div>
       ${player(room,1)}
+      <button type="button" class="tst-fold" data-fold="race" aria-controls="ts-race" aria-expanded="false" title="太空竞赛轨道、奖励和尝试次数">
+        太空<span><b class="ts-f0">${v.space[0]}</b> / <b class="ts-f1">${v.space[1]}</b></span>
+      </button>
     </section>
     ${race(v)}
-    ${restrictions(v.defcon)}
   </div>`
 }
 

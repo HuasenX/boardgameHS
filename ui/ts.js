@@ -1,4 +1,4 @@
-import {mapBoard,wireMap,detailsCountry} from './ts-map.js'
+import {mapBoard,wireMap,detailsCountry,navigatorMap} from './ts-map.js'
 import {tracks,scoresHTML} from './ts-tracks.js'
 import {linkCards,feedback,handPreview} from './ts-feedback.js'
 import {countries,score} from '../games/ts-map.mjs'
@@ -62,9 +62,9 @@ function hand(room, usable) {
   const hand = [...v.hand]
   if (v.china===room.seat && !hand.includes(6)) hand.push(6)
   return `<section class="ts-hand" aria-label="手牌">
-    <div class="ts-handlabel"><b>手牌</b><span>${v.hand.length}</span>
+    <div class="ts-handlabel">${tag('手牌 '+v.hand.length,'data-fold="hand" aria-controls="ts-fan" title="展开或收起手牌"')}
     <div>${tag(icon('prev'),'data-slide="-1" aria-label="上一组手牌"')}${tag(icon('next'),'data-slide="1" aria-label="下一组手牌"')}</div></div>
-    <div class="ts-fan">${hand.map(id=>cardButton(id,usable.has(id),id===6 ? (v.chinaUp?'中国牌':'背面朝上'):'')).join('') ||
+    <div class="ts-fan" id="ts-fan">${hand.map(id=>cardButton(id,usable.has(id),id===6 ? (v.chinaUp?'中国牌':'背面朝上'):'')).join('') ||
       '<span class="ts-none">暂无手牌</span>'}</div>
   </section>`
 }
@@ -109,9 +109,12 @@ function history(room,full=false) {
 function sidebar(room,usable,targets,options) {
   return `<aside class="ts-sidebar">
     ${promptBox(room,usable,targets,options)}
-    <div class="ts-inspect">
-      ${tag(icon('log')+'行动记录','data-info="logs"')}
-      ${tag(icon('layers')+'牌库与进度','data-info="piles"')}
+    <div class="ts-navigation">
+      ${navigatorMap(room.view,targets)}
+      <div class="ts-inspect">
+        ${tag(icon('log')+'行动记录','data-info="logs"')}
+        ${tag(icon('layers')+'牌库与进度','data-info="piles"')}
+      </div>
     </div>
     ${room.view.receipts?.length?tag('上次结算','data-replay','ts-replay'):''}
     ${history(room)}
@@ -170,7 +173,7 @@ export const rulesHTML = `<p><b>目标</b>　先取得 20 点净胜利点，或�
   <p><b>DEFCON</b>　降至 4 时，欧洲禁止政变与调整阵营。降至 3 时再禁止亚洲，降至 2 时再禁止中东。回合结束时军事行动低于 DEFCON 的一方按差额扣分。</p>
   <p><b>计分</b>　至少控制一个国家才有存在。支配需要控制更多国家、更多战场国，并控制至少一个普通国家。控制区域需要控制全部战场国和更多国家。每控制一个战场国、每控制一个与对方本土相邻的国家，通常各另得 1 分。</p>`
 
-const guide = `<h2>地图与规则速查</h2><p>拖动地图或双指缩放，地区可多选，点击「全部」可全选或清空。欧洲和亚洲可整组选取，也可单独切换子区。芬兰、奥地利同时属于东欧和西欧。点击「区域计分」或胜利点查看计分明细。金色边框代表可选国家，右上角数字为稳定度，红底白字表示战场国。下方红色为苏联影响力，蓝色为美国影响力，实心色块代表控制。</p>
+const guide = `<h2>地图与规则速查</h2><p>拖动地图、滚轮或双指缩放。用「定位」跳到指定地区，切到全图后点击任意位置放大。宽屏右侧的小地图可以直接定位，白框表示当前视野，金色点是可选国家。点击「房间」展开大厅与规则，点击「太空」查看竞赛轨道。手牌可随时展开或收起。</p><p>地区可多选，点击「全部」可全选或清空。欧洲和亚洲可整组选取，也可单独切换子区。芬兰、奥地利同时属于东欧和西欧。点击「区域计分」或胜利点查看计分明细。金色边框代表可选国家，右上角数字为稳定度，红底白字表示战场国。下方红色为苏联影响力，蓝色为美国影响力，实心色块代表控制。</p>
   <p>点击国家或手牌查看详情，再选择操作。每次操作都会保存。出牌后若仍在做私人选择，可收回手牌。掷骰、查看隐藏信息、交给对方响应或完成出牌后锁定。卡牌说明与一般规则冲突时，以卡牌说明为准。</p>${rulesHTML}`
 
 let state = null
@@ -213,8 +216,27 @@ export function renderTable(root,room,send) {
     if (e.target.tagName==='IMG') e.target.remove()
   },true)
   const fan = next.querySelector('.ts-fan')
-  fan.scrollLeft = local.scroll
-  fan.onscroll = () => { local.scroll=fan.scrollLeft }
+  // Restore each player's layout after a server update. The room bar is
+  // owned by the lobby shell, while the race and hand live on the table.
+  const foldTargets = {room:document.getElementById('ts-room-bar'), race:next.querySelector('#ts-race'), hand:fan}
+  const mapStep = targets.length>0 && !v.hand.some(id=>usable.has(id)) && !(v.china===room.seat && usable.has(6))
+  if (local.mapStep!==mapStep) {
+    local.hand = !mapStep
+    local.mapStep = mapStep
+  }
+  for (const button of next.querySelectorAll('[data-fold]')) {
+    const key = button.dataset.fold, panel = foldTargets[key]
+    if (!panel) { button.hidden=true; continue }
+    const setOpen = open=>{
+      local[key]=open
+      panel.hidden=!open
+      button.setAttribute('aria-expanded',String(open))
+      if (key==='hand' && open) panel.scrollLeft=local.scroll
+    }
+    setOpen(!!local[key])
+    button.onclick=()=>setOpen(!local[key])
+  }
+  fan.onscroll = () => { if (!fan.hidden) local.scroll=fan.scrollLeft }
   const hideHover=handPreview(next,dialog,id=>detailsCard(id,v))
   function modal(content,entries='') {
     hideHover()

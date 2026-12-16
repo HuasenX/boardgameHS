@@ -180,3 +180,75 @@ test('顶部显示当前行动轮和本回合总轮数，同一对局双方看�
     }
   }
 })
+
+test('房间和太空默认折叠，手牌跟随操作，布局随局面刷新保留',t=>{
+  const {render,q,click,act,window}=table(t)
+  const bar=window.document.createElement('div')
+  bar.id='ts-room-bar'
+  window.document.body.prepend(bar)
+  render()
+  assert.ok(bar.hidden && q('#ts-race').hidden && q('.ts-fan').hidden)
+  for (const key of ['room','race','hand']) {
+    const sel='[data-fold='+key+']'
+    assert.equal(q(sel).getAttribute('aria-expanded'),'false')
+    click(sel)
+    assert.equal(q(sel).getAttribute('aria-expanded'),'true')
+  }
+  render()
+  assert.ok(!bar.hidden && !q('#ts-race').hidden && !q('.ts-fan').hidden)
+  click('[data-fold=hand]')
+  click('[data-fold=room]')
+  act(0,'poland',6)
+  act(1,'westgermany',7)
+  render()
+  assert.ok(bar.hidden && !q('#ts-race').hidden && !q('.ts-fan').hidden)
+  assert.ok(q('.ts-fan [data-card]'))
+})
+
+test('笔记本和手机尺寸的地图保持局部可读，地区定位与筛选分离，全图点击放大',t=>{
+  const {render,q,click,window,room}=table(t)
+  let w,h
+  Object.defineProperties(window.HTMLElement.prototype,{
+    clientWidth:{get(){return this.matches('.ts-viewport')?w:0}},
+    clientHeight:{get(){return this.matches('.ts-viewport')?h:0}}
+  })
+  const zoom=()=>parseFloat(q('.ts-paper').style.transform.split('scale(')[1])
+  const viewport=()=>['x','y','width','height'].map(k=>+q('[data-window]').getAttribute(k))
+  for ([w,h] of [[984,490],[360,340],[596,210]]) {
+    room.id='TEST'+w
+    render()
+    assert.ok(zoom()>=.8)
+    assert.ok(viewport()[2]<2400)
+    click('[data-area=af]')
+    const locator=q('[data-locate]')
+    for (const opt of [...locator.options].slice(1)){
+      locator.value=opt.value
+      locator.dispatchEvent(new window.Event('change'))
+      assert.ok(zoom()>=.8)
+      assert.equal(locator.value,'')
+      assert.ok(viewport().every(Number.isFinite))
+    }
+    assert.equal(q('[data-area=af]').getAttribute('aria-pressed'),'false')
+    const local=viewport()
+    render()
+    assert.deepEqual(viewport(),local)
+    click('[data-frame=fit]')
+    assert.ok(Math.abs(zoom()-Math.min(w/2400,h/1280))<.0001)
+    assert.ok(q('.ts-viewport.ts-overview'))
+    q('[data-place=poland]').dispatchEvent(new window.MouseEvent('click',{bubbles:true,detail:1}))
+    assert.ok(zoom()>.9 && !q('dialog').open)
+    click('[data-place=poland]')
+    assert.ok(q('dialog').open)
+    q('dialog').close()
+    click('[data-frame=valid]')
+    const [x,y,width,height]=viewport()
+    for (const node of window.document.querySelectorAll('.ts-legal')){
+      assert.ok(parseFloat(node.style.left)>=x && parseFloat(node.style.left)<=x+width)
+      assert.ok(parseFloat(node.style.top)>=y && parseFloat(node.style.top)<=y+height)
+    }
+    q('[data-navigator] svg').getBoundingClientRect=()=>({left:0,top:0,width:150,height:80})
+    q('[data-navigator]').dispatchEvent(new window.MouseEvent('click',{bubbles:true,detail:1,clientX:120,clientY:40}))
+    const [left,top,bw,bh]=viewport()
+    assert.ok(Math.abs(left+bw/2-1920)<100 && Math.abs(top+bh/2-640)<1)
+  }
+})

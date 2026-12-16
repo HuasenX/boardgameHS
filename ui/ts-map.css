@@ -116,3 +116,44 @@
   position:absolute;bottom:-4px;left:12%;right:12%;height:4px;
   background:var(--ribbon);border:1px solid #263342;border-radius:2px;
 }
+
+/* Navigation is independent of the active scoring filters. */
+.ts-navigation {display:flex;align-items:stretch;background:#14202d;border-bottom:1px solid var(--edge);flex:none}
+.ts-navigation .ts-inspect {flex:1;flex-direction:column;border:0}
+.ts-navigation .ts-inspect button+button {border:0;border-top:1px solid var(--edge)}
+.ts-navigator {
+  width:54%;align-self:center;overflow:hidden;margin:4px 0 4px 4px;border-radius:5px;
+  border:1px solid #516879;cursor:crosshair;background:#0e1924;outline-offset:-3px;
+}
+.ts-navigator svg {width:100%;background:url('./earth.svg') center/cover no-repeat}
+.ts-navigator rect {fill:#ebfbff18;stroke:#fff;stroke-width:1.6;vector-effect:non-scaling-stroke}
+.ts-tools select {
+  background:#172838;color:white;border:0;border-inline:1px solid var(--edge);
+  padding-inline:6px;cursor:pointer;font-size:.875rem;width:72px;outline-offset:-3px;
+}
+.ts-tools select option {color:white;background:#172838}
+.ts-tools [data-frame] {gap:4px}
+.ts-viewport.ts-overview,.ts-viewport.ts-overview button {cursor:zoom-in}
+.ts-overview::after {
+  content:'点击地图放大';position:absolute;top:7px;left:50%;transform:translateX(-50%);
+  border-radius:5px;color:white;background:#172838db;pointer-events:none;
+  padding:3px 10px;font-size:.8125rem;white-space:nowrap;
+}
+@container (max-width:28rem) {
+  .ts-tools {left:4px;bottom:5px}
+  .ts-tools [data-frame] svg,.ts-key summary::before {display:none}
+  .ts-tools [data-frame] {font-size:.875rem}
+  .ts-board .ts-tools button {min-width:33px;padding-inline:6px}
+  .ts-tools select {width:61px;padding-inline:2px}
+  .ts-key {right:4px;bottom:5px}
+  .ts-key summary {padding-inline:6px}
+}
+@media (max-width:940px),(max-height:550px) {
+  .ts-navigator {display:none}
+  .ts-navigation {border-left:1px solid var(--edge)}
+}
+@media (max-width:720px),(orientation:landscape) and (max-height:550px) {
+  .ts-navigation {border:0;border-top:1px solid var(--edge)}
+  .ts-navigation .ts-inspect {flex-direction:row}
+  .ts-navigation .ts-inspect button+button {border:0;border-left:1px solid var(--edge)}
+}

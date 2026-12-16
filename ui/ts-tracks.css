@@ -1,42 +1,25 @@
-/* Keep the map, sidebar and hand tracks from ts.css. The status row grows
-   with the text so the race and the regional restrictions stay in view. */
-.ts-wrap:has(> .ts-tracks) {
-  grid-template-rows: max-content minmax(0,1fr) var(--cards);
+/* Keep the room toolbar out of the board's height until explicitly opened. */
+.playing:has(#ts-room-bar:not([hidden])) {--ts-bar:46px}
+#ts-room-bar {height:var(--ts-bar);max-width:1960px;padding-inline:10px}
+.ts-tracks {grid-area:track;min-width:0;background:#131d29;border:1px solid var(--edge);border-radius:9px;overflow:hidden}
+.ts-tracks .ts-track {min-height:52px;border:0;border-radius:0;line-height:1.34}
+.ts-track .ts-player {padding-inline:clamp(6px,1.1vw,20px);white-space:nowrap}
+.tst-fold {
+  display:flex;align-items:center;justify-content:center;gap:7px;align-self:stretch;
+  min-width:82px;padding-inline:12px;font-size:.9rem;background:#162332;color:#d9e2ea;
 }
-.ts-tracks {
-  grid-area: track;
-  min-width: 0;
-  display: grid;
-  grid-template-areas: "top top" "space zones";
-  grid-template-columns: minmax(0,1fr) clamp(175px,19vw,270px);
-  background: #131d29;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  overflow: hidden;
-}
-.ts-tracks .ts-track {
-  grid-area: top;
-  min-height: 64px;
-  border: 0;
-  border-bottom: 1px solid var(--edge);
-  border-radius: 0;
-}
-.ts-tracks .ts-player > span {white-space: nowrap}
-.ts-tracks .ts-vp > i {pointer-events: none}
-.ts-tracks .ts-vp button {
-  display: grid;
-  justify-items: center;
-  color: inherit;
-}
-.ts-tracks .ts-vp button span {
-  display: inline-flex;
-  gap: 5px;
-  align-items: center;
-}
-.ts-tracks .ts-vp button svg {color: var(--gold)}
-.ts-tracks .ts-vp button:hover {color: var(--gold)}
+.tst-fold b {color:var(--stamp)}
+.tst-fold[aria-expanded=true],.tst-fold:hover {color:var(--gold);background:#28394b}
+.ts-tracks .ts-vp > i {pointer-events:none}
+.ts-tracks .ts-vp button {display:flex;align-items:center;justify-content:center;gap:9px;color:inherit;min-height:34px}
+.ts-tracks .ts-vp button span {display:inline-flex;gap:4px;align-items:center}
+.ts-tracks .ts-vp button svg,.ts-tracks .ts-vp button:hover {color:var(--gold)}
+.ts-tracks .ts-def {min-width:158px}
+.ts-tracks .ts-def b {margin-left:3px}
+.tst-zones {font-size:.8125rem}
+.tst-zones strong {margin-right:4px}
 .tst-space {
-  grid-area: space;
+  border-top:1px solid var(--edge);
   display: grid;
   grid-template-columns: auto minmax(0,1fr);
   align-items: center;
@@ -113,16 +96,6 @@
 .tst-space em {font-style: normal}
 .tst-space .tst-short {display: none}
 .tst-space em::after {content: "加轮"}
-.tst-zones {
-  grid-area: zones;
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 2px;
-  border-left: 1px solid var(--edge);
-  font-size: .875rem;
-}
-.tst-zones strong {font-weight: 500; color: var(--muted)}
 .tst-zones span {color: #97d7c6; font-weight: 650}
 .tst-zones.ts-d3 span {color: var(--gold)}
 .tst-zones:is(.ts-d1,.ts-d2) span {color: #ff9a86}
@@ -153,13 +126,11 @@
   .tst-space li {font-size: .75rem}
 }
 @media (max-width: 940px) {
-  .ts-wrap:has(> .ts-tracks) {
-    grid-template-rows: max-content minmax(290px,1fr) 145px var(--cards);
-    min-height: calc(606px + var(--cards));
-  }
-  .ts-tracks .ts-track {min-height: 60px}
-  .ts-tracks .ts-player {font-size: .8125rem}
-  .ts-tracks {grid-template-columns: minmax(0,1fr) 155px}
+  .ts-track .tst-fold {flex-direction:column;gap:0;min-width:56px;font-size:.8125rem;padding:3px 6px}
+  .ts-tracks .ts-player {font-size:.8125rem}
+  .ts-track .ts-player b {font-size:.875rem}
+  .ts-track .ts-numbers b {font-size:.9375rem}
+  .ts-tracks .ts-vp button svg {display:none}
   .tst-space em::after {content: none}
   .tst-space .tst-long {display: none}
   .tst-space .tst-short {display: inline}
@@ -170,29 +141,21 @@
   .tst-space li .ts-f1 {left: calc(50% + 6px)}
 }
 @media (max-width: 720px) {
-  .ts-wrap:has(> .ts-tracks) {
-    grid-template-rows: max-content minmax(240px,1fr) 164px var(--cards);
-    min-height: 732px;
+  .ts-tracks .ts-track {grid-template-columns:auto 1fr 1fr auto;grid-template-rows:42px 40px}
+  .ts-track .ts-numbers {
+    grid-area:2 / 1 / 3 / -1;align-self:stretch;background:#172331;
+    border-top:1px solid var(--edge);font-size:.8125rem;
   }
-  .ts-tracks {
-    grid-template-areas: "top" "zones" "space";
-    grid-template-columns: minmax(0,1fr);
-  }
-  .ts-tracks .ts-track {grid-template-rows: 45px 28px}
-  .ts-tracks .ts-player {font-size: .78rem}
-  .ts-tracks .ts-vp button {display: flex; align-items: center; gap: 4px}
-  .ts-tracks .ts-vp button span {gap: 2px}
-  .ts-tracks .ts-vp button svg {width: 12px; height: 12px}
-  .tst-zones {
-    border: 0;
-    border-bottom: 1px solid var(--edge);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 23px;
-    gap: 10px;
-    font-size: .8125rem;
-  }
+  .ts-track .ts-numbers > span {min-width:0;flex:1}
+  .ts-track .ts-numbers .ts-def {flex:1.48}
+  .ts-track .ts-numbers b {font-size:.875rem}
+  .ts-tracks .ts-vp button {gap:3px}
+  .ts-track .ts-vp > i {bottom:4px;height:2px}
+  .ts-vp > i::after {width:6px;height:6px;top:-2px;margin-left:-3px}
+  .ts-track .ts-player {padding-inline:5px}
+  .ts-track .tst-fold {min-width:48px}
+  .ts-track .ts-player > div {gap:4px}
+  .tst-zones {font-size:.75rem}
   .tst-space {grid-template-columns: minmax(0,1fr); gap: 3px; padding: 3px 5px 5px}
   .tst-legend {
     display: flex;
@@ -208,12 +171,12 @@
   .tst-space li .ts-f0 {right: calc(50% + 5px)}
   .tst-space li .ts-f1 {left: calc(50% + 5px)}
 }
-@media (max-width: 440px) {
-  .ts-tracks .ts-track {grid-template-rows:45px 39px}
-  .ts-tracks .ts-numbers .tst-turn {flex-direction:column;gap:0;line-height:1.3;white-space:nowrap}
-  .ts-tracks .ts-vp button svg {display:none}
-}
 @media (max-width: 380px) {
+  .ts-track .ts-player {font-size:.75rem}
+  .ts-track .ts-numbers > span {font-size:.75rem}
+  .ts-track .ts-numbers b {font-size:.8125rem}
+  .ts-track .ts-numbers .ts-def {flex:1.55}
+  #ts-room-bar {padding-inline:4px}
   .tst-space {padding-inline: 2px}
   .tst-legend {padding-inline: 2px; font-size: .75rem}
   .tst-space ol {gap: 1px}
@@ -221,10 +184,4 @@
   .tst-scores table {font-size: .8125rem}
   .tst-scores tbody small {font-size: .75rem}
   .tst-scores th, .tst-scores td {padding-inline: 0}
-}
-@media (orientation:landscape) and (max-height:550px) {
-  .ts-wrap:has(> .ts-tracks) {
-    grid-template-rows: max-content minmax(260px,1fr) 120px;
-    min-height: 540px;
-  }
 }

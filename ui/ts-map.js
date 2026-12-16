@@ -80,7 +80,27 @@ const links = [routes(false),routes(true)]
 function fit(idsToFit) {
   const xs = idsToFit.map(id => xy[id][0]), ys = idsToFit.map(id => xy[id][1])
   const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys)
-  return [(r+l)/2,(t+b)/2,r-l+186,b-t+130]
+  // Leave more room below the group for the floating map controls.
+  return [(r+l)/2,(t+b)/2+24,r-l+186,b-t+166]
+}
+
+// The overview uses the same projected coordinates as the interactive board.
+export function navigatorMap(v,targets) {
+  const dots = [...ids,...(v.civilWar?['china']:[])].map(id=>{
+    const [x,y] = xy[id]
+    const owner = id==='china' ? null : control(v,id)
+    const fill = targets.includes(id) ? '#ffdc68' : ['#ff7c71','#86caff'][owner] || '#c9d1d5'
+    return `<circle cx="${x}" cy="${y}" r="${targets.includes(id)?39:25}" fill="${fill}"/>`
+  })
+  return tag(`<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${dots.join('')}<rect data-window/></svg>`,
+    'data-navigator aria-label="小地图，点击定位，按回车查看全图" title="点击小地图定位 · 金色为可选国家"','ts-navigator')
+}
+
+function locator() {
+  return `<select data-locate aria-label="定位地区" title="快速定位，不改变高亮">
+    <option value="" disabled selected>定位</option>
+    ${['eu','west','east','as','sea','me','af','ca','sa'].map(k=>`<option value="${k}">${regions[k]||subregions[k]}</option>`).join('')}
+  </select>`
 }
 
 // Camera coordinates are expressed in board units. Preserve the inspection point
@@ -92,6 +112,8 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
   const minZoom = () => Math.min(width()/W,height()/H)
   const maxZoom = () => Math.max(1.8,minZoom()*2.4)
   const clamp = (n,l,h) => Math.min(h,Math.max(n,l))
+  const mini = shell.querySelector('[data-navigator]')
+  const box = mini.querySelector('[data-window]')
   let camera = state.camera
   function paint() {
     const {z} = camera
@@ -99,17 +121,47 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
     camera.x = clamp(camera.x, dx, W-dx)
     camera.y = clamp(camera.y, dy, H-dy)
     paper.style.transform = `translate(${width()/2-camera.x*z}px,${height()/2-camera.y*z}px) scale(${z})`
+    for (const [key,val] of Object.entries({x:camera.x-dx,y:camera.y-dy,width:2*dx,height:2*dy})) {
+      box.setAttribute(key,val)
+    }
+    pane.classList.toggle('ts-overview',camera.mode==='fit' || z < .57)
     paper.classList.toggle('ts-tiny', z < .38)
     paper.classList.toggle('ts-near', z > .68)
     shell.querySelectorAll('[data-zoom]').forEach(btn => {
       btn.disabled = +btn.dataset.zoom > 1 ? z >= maxZoom() : z <= minZoom()
     })
   }
-  function frame(focus) {
-    let [x,y,w,h] = [W/2,H/2,W,H]
-    if (focus === 'valid' && targets.length) [x,y,w,h] = fit(targets)
-    camera = state.camera = {x,y,z:clamp(Math.min(width()/w,height()/h),minZoom(),1.17)}
+  function move(x,y,z,mode=null) {
+    camera = state.camera = {x,y,z:clamp(z,minZoom(),maxZoom()),mode}
     paint()
+  }
+  // Automatic views keep country names legible. Only an explicit overview or
+  // "all targets" request may shrink a widely spread set to fit the window.
+  function frame(focus) {
+    if (focus==='fit') return move(W/2,H/2,minZoom(),'fit')
+    if (focus==='valid') {
+      const [x,y,w,h] = fit(targets)
+      return move(x,y,Math.min(width()/w,height()/h,1.15),'valid')
+    }
+    const members = ids.filter(id=>countries[id].region===focus || membership[id].includes(focus))
+    // Canada scores in Europe but is plotted across the Atlantic.
+    const [x,y,w,h] = fit(members.filter(id=>id!=='canada'))
+    move(x,y,clamp(Math.min(width()/w,height()/h),.83,1.12))
+  }
+  function initialView() {
+    if (targets.length) {
+      const [x,y,w,h] = fit(targets)
+      const scale = Math.min(width()/w,height()/h)
+      if (scale>=.81) return move(x,y,Math.min(scale,1.1))
+      // Anchor on the densest group, not the empty space between continents.
+      const dx=width()/1.7-55, dy=height()/1.7-32
+      const rank = id=>targets.filter(k=>Math.abs(xy[k][0]-xy[id][0])<dx &&
+        Math.abs(xy[k][1]-xy[id][1])<dy).length
+      const best = targets.map(id=>[id,rank(id)]).sort((a,b)=>b[1]-a[1])[0][0]
+      return move(...xy[best],.85)
+    }
+    if (minZoom()>=.63) move(W/2,H/2,minZoom())
+    else frame('eu')
   }
   function zoom(rate, cx=0, cy=0) {
     const {z} = camera
@@ -117,18 +169,37 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
     camera.x += cx*(1/z-1/next)
     camera.y += cy*(1/z-1/next)
     camera.z = next
+    camera.mode = null
     paint()
   }
-  const offScreen = camera && targets.length && targets.every(id =>
+  const selection = targets.join(' ')
+  const newTargets = targets.length && selection!==state.targetKey
+  const offScreen = camera && newTargets && targets.every(id =>
     Math.abs(xy[id][0]-camera.x)*camera.z > width()/2 ||
     Math.abs(xy[id][1]-camera.y)*camera.z > height()/2)
-  if (!camera || offScreen) frame(targets.length ? 'valid' : 'world')
-  else paint()
-  const observer = new ResizeObserver(() => zoom(1))
+  state.targetKey = selection
+  if (camera?.mode==='valid' && (newTargets || !targets.length)) camera.mode=null
+  function resize() {
+    if (camera.mode) frame(camera.mode)
+    else zoom(1)
+  }
+  if (!camera || offScreen) initialView()
+  else resize()
+  const observer = new ResizeObserver(resize)
   observer.observe(pane)
   state.observer = observer
   shell.querySelectorAll('[data-zoom]').forEach(btn => btn.onclick = () => zoom(+btn.dataset.zoom))
   shell.querySelectorAll('[data-frame]').forEach(btn => btn.onclick = () => frame(btn.dataset.frame))
+  const locate = shell.querySelector('[data-locate]')
+  locate.onchange = ()=>{
+    if (locate.value) frame(locate.value)
+    locate.value=''
+  }
+  mini.onclick = e=>{
+    if (!e.detail) return frame('fit')
+    const r = mini.querySelector('svg').getBoundingClientRect()
+    move((e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height,Math.max(.88,camera.z))
+  }
   wireRegions(shell,state,openScores)
   pane.onwheel = ev => {
     ev.preventDefault()
@@ -170,21 +241,20 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
   pane.onclick = e => {
     if (moved && e.detail) return
     const btn = e.target.closest('[data-place]')
-    if (btn) {
-      const id = btn.dataset.place
-      if (camera.z < .47 && e.detail && !targets.includes(id)) {
-        const [x,y] = xy[id]
-        camera = state.camera = {x,y,z:.92}
-        paint()
-      } else openCountry(id)
-    }
+    if (pane.classList.contains('ts-overview') && e.detail) {
+      const r = pane.getBoundingClientRect()
+      const point = btn ? xy[btn.dataset.place] : [
+        camera.x+(e.clientX-r.left-width()/2)/camera.z,
+        camera.y+(e.clientY-r.top-height()/2)/camera.z
+      ]
+      move(...point,.93)
+    } else if (btn) openCountry(btn.dataset.place)
   }
   pane.onfocusin = e => {
     const id = e.target.dataset.place
     if (id && e.target.matches(':focus-visible')) {
       const [x,y] = xy[id]
-      camera = state.camera = {x,y,z:Math.max(.85,camera.z)}
-      paint()
+      move(x,y,Math.max(.85,camera.z))
     }
   }
   pane.onpointerover = e => {
@@ -319,8 +389,9 @@ export function mapBoard(v,targets) {
     <div class="ts-tools">
       ${tag(icon('minus'),'data-zoom=".74" aria-label="缩小地图"')}
       ${tag(icon('plus'),'data-zoom="1.35" aria-label="放大地图"')}
-      ${tag(icon('fit'),'data-frame="fit" aria-label="适应窗口" title="适应窗口"')}
-      ${targets.length ? tag(icon('focus')+'目标','data-frame="valid" aria-label="定位可选国家"'):''}
+      ${tag(icon('fit')+'<span>全图</span>','data-frame="fit" aria-label="查看全图" title="查看全图，点击地图放大"')}
+      ${locator()}
+      ${targets.length ? tag(icon('focus')+'<span>目标</span>','data-frame="valid" aria-label="定位可选国家" title="显示全部可选国家"'):''}
       ${tag(icon('help'),'data-info="guide" aria-label="地图与规则速查"')}
     </div>
     ${legend()}
