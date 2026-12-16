@@ -1,6 +1,8 @@
-// Only a chapter/step cursor and completed chapter numbers are persisted.
-// Re-entering replays the prefix locally, including unsubmitted UI selections.
-const key=(course,user)=>'guided-v2:'+course+':'+(user?'user:'+user:'guest')
+import {placement} from './lesson-layout.js'
+
+// The former scripts started directly with actions. Their indices would
+// skip the introduction and restore unrelated controls in this edition.
+const key=(course,user)=>'guided-v3:'+course+':'+(user?'user:'+user:'guest')
 function saved(course,user){
   try{return JSON.parse(localStorage.getItem(key(course,user)))||{}}catch{return {}}
 }
@@ -8,41 +10,74 @@ export function lessonLabel(id,user){
   const {complete,started}=saved(id,user)
   return complete?'复习教学':started?'继续教学':'新手教学'
 }
+const symbols={
+  win:'M7 3h10v5a5 5 0 0 1-10 0zM7 5H3v2q0 5 6 5M17 5h4v2q0 5-6 5M12 13v6m-5 2h10',
+  goal:'M12 3a9 9 0 1 0 9 9M12 7a5 5 0 1 0 5 5M12 12l8-8m-4 0h4v4'
+}
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+symbols[k]+'"/></svg>'
+const boxStyle=({x,y,w,h})=>({left:x+'px',top:y+'px',width:w+'px',height:h+'px'})
+let serial=0
 export function tutorial(root,{id,title,user,course=id,alternate,practice}){
   const cards=course!==id
   const prior=practice?{chapter:practice.index}:saved(course,user)
+  const mask='lr-hole-'+(++serial)
   let table,parts,chapter,index,done,version=0,started=prior.started
   root.innerHTML=`<section class="lr" data-lesson="${id}" data-course="${course}">
     <header class="lr-bar">
-      <div class="lr-heading">
-        <button data-lr="back" aria-label="${practice?'返回对局':'返回大厅'}">‹ ${practice?'对局':'大厅'}</button>
-        <strong></strong>
-        <select aria-label="${cards?'选择卡牌':'选择教学章节'}" disabled><option>准备棋桌…</option></select>
-        <span class="lr-count"></span>
-        ${alternate?'<a class="lr-alt"></a>':''}
-        ${practice?'':'<button data-do="rules:'+id+'">规则</button>'}
-      </div>
-      <div class="lr-guide">
-        <div class="lr-text" role="status"><b></b><span>正在布置预设对局…</span></div>
-        <div class="lr-nav">
-          <button data-lr="reset" title="本章重来" aria-label="本章重来">↺</button>
-          <button data-lr="prev">上一步</button>
-          <button data-lr="locate" aria-label="重新定位高亮区域">定位</button>
-          <button data-lr="next">继续 →</button>
-        </div>
-      </div>
+      <button data-lr="back" aria-label="${practice?'返回对局':'返回大厅'}">‹ ${practice?'对局':'大厅'}</button>
+      <strong></strong>
+      <select aria-label="${cards?'选择卡牌':'选择教学章节'}" disabled><option>准备棋桌…</option></select>
+      <span class="lr-count"></span>
+      ${alternate?'<a class="lr-alt"></a>':''}
+      ${practice?'':'<button class="lr-book" data-do="rules:'+id+'">规则</button>'}
+      <button data-lr="reset" title="本章重来" aria-label="本章重来">↺</button>
+      <button data-lr="peek" title="暂时收起引导，查看完整棋桌" aria-pressed="false">看棋桌</button>
       <progress aria-label="本章进度" max="1" value="0"></progress>
     </header>
-    <iframe title="教学棋桌" src="/ui/lesson.html"></iframe>
+    <div class="lr-stage">
+      <iframe title="教学棋桌" src="/ui/lesson.html"></iframe>
+      <svg class="lr-shade" aria-hidden="true" width="100%" height="100%">
+        <defs><mask id="${mask}" maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+          <rect width="100%" height="100%" fill="white"/><rect class="lr-extra" rx="9" fill="#999"/>
+          <rect class="lr-hole" rx="8" fill="black"/>
+        </mask></defs>
+        <rect width="100%" height="100%" fill="#020e19" fill-opacity=".71" mask="url(#${mask})"/>
+      </svg>
+      <div class="lr-ring" aria-hidden="true" hidden></div>
+      <section class="lr-guide" role="dialog" aria-labelledby="lr-title">
+        <div class="lr-body" aria-live="polite" aria-atomic="true">
+          <div class="lr-hero"><small></small><h2 id="lr-title"></h2></div>
+          <p class="lr-rule"></p>
+          <p class="lr-text">正在布置预设对局…</p>
+          <div class="lr-outcome" hidden>${icon('win')}<div><b>怎样获胜</b><p></p></div></div>
+          <div class="lr-goal" hidden>${icon('goal')}<div><b>本局目标</b><p></p></div></div>
+        </div>
+        <footer class="lr-nav">
+          <button data-lr="prev">‹ 上一步</button>
+          <button data-lr="locate">定位目标</button>
+          <button data-lr="next">继续 →</button>
+        </footer>
+      </section>
+    </div>
   </section>`
   const shell=root.firstElementChild,q=s=>shell.querySelector(s)
   const pick=q('select'),frame=q('iframe'),progress=q('progress')
+  const guide=q('.lr-guide'),stage=q('.lr-stage'),body=q('.lr-body')
   const btn=k=>q('[data-lr='+k+']')
-  const say=(kind,text)=>{q('.lr-text b').textContent=kind;q('.lr-text span').textContent=text}
+  const active=()=>shell.isConnected&&shell.contains(frame)
   q('strong').textContent=practice?'局内教学':title
   if(alternate){q('a').href=alternate.href;q('a').textContent=alternate.name}
   btn('back').onclick=()=>practice?practice.close():location.hash='home'
-  const active=()=>shell.isConnected&&shell.contains(frame)
+  function peek(on){
+    shell.classList.toggle('lr-peek',on)
+    frame.inert=on||['intro','concept'].includes(shell.dataset.kind)
+    btn('peek').textContent=on?'看引导':'看棋桌'
+    btn('peek').setAttribute('aria-pressed',String(on))
+  }
+  btn('peek').onclick=()=>{
+    peek(!shell.classList.contains('lr-peek'))
+    if(!shell.classList.contains('lr-peek'))table?.locate()
+  }
   function save(){
     if(practice)return
     started=true
@@ -53,9 +88,10 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
     if(!active())return
     console.error(err)
     shell.dataset.ready='error'
-    say('提示',parts?'这一步未能加载，请重试本章。':'教学加载失败，请刷新后重试。')
+    say({title:'教学暂时中断',text:parts?'这一步未能加载。点顶部的 ↺ 重试本章。':'教学加载失败，请刷新后重试。'})
     btn('next').hidden=btn('locate').hidden=true
     btn('reset').disabled=!parts
+    position()
   }
   function finish(){
     shell.innerHTML=`<section class="lr-end"><small></small><h1>教学完成</h1>
@@ -77,9 +113,70 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
     show(following,0)
   }
   function remind(){
-    const text=q('.lr-text')
-    text.getAnimations().forEach(a=>a.cancel())
-    text.animate([{background:'#e2ac4322'},{background:'#e2ac4366'},{background:'transparent'}],{duration:550})
+    if(!active())return
+    peek(false)
+    if(!window.matchMedia('(prefers-reduced-motion:reduce)').matches)
+      guide.animate([{translate:'0 0'},{translate:'3px 0'},{translate:'-3px 0'},{translate:'0 0'}],{duration:220})
+  }
+  function cut(node,area){
+    for(const [k,v] of Object.entries({x:area?.x-2||0,y:area?.y-2||0,width:area?area.w+4:0,height:area?area.h+4:0}))node.setAttribute(k,v)
+  }
+  function position({spot,other,panel}={}){
+    if(!active())return
+    const ring=q('.lr-ring')
+    ring.hidden=!spot
+    cut(q('.lr-hole'),spot)
+    cut(q('.lr-extra'),other)
+    const before=body.scrollTop
+    guide.removeAttribute('style')
+    delete guide.dataset.side
+    if(spot){
+      Object.assign(ring.style,boxStyle({x:spot.x-3,y:spot.y-3,w:spot.w+6,h:spot.h+6}))
+      guide.dataset.side='offset'
+      const widths=new Map()
+      const measure=w=>{
+        if(!widths.has(w)){
+          guide.style.width=w+'px'
+          widths.set(w,Math.ceil(guide.getBoundingClientRect().height))
+        }
+        return widths.get(w)
+      }
+      // Keep an entire country sheet visible when possible. On short screens
+      // fall back to the control and its associated value, never hide the control.
+      const place=anchor=>placement(stage.clientWidth,stage.clientHeight,spot,anchor,measure)
+      const outer=panel&&place(panel)
+      const rect=outer&&outer.h===measure(outer.w)&&(
+        outer.x+outer.w<=panel.x||outer.x>=panel.x+panel.w||
+        outer.y+outer.h<=panel.y||outer.y>=panel.y+panel.h
+      )?outer:place(other)
+      if(rect===outer&&panel)cut(q('.lr-extra'),panel)
+      if(rect){
+        Object.assign(guide.style,boxStyle(rect))
+        guide.style.setProperty('--tip',rect.arrow+'px')
+        guide.dataset.side=rect.pointer?rect.side:'offset'
+      }else {guide.removeAttribute('style');delete guide.dataset.side}
+    }
+    body.scrollTop=before
+  }
+  function say(step){
+    const kind=step.kind||(step.target?'act':step.advance?'demo':'look')
+    guide.dataset.kind=kind
+    shell.dataset.kind=kind
+    const intro=kind==='intro'
+    const meta={tour:'认识棋桌',intro:cards?'逐张演练':title,concept:'规则讲解',act:'现在动手',look:'看一看',demo:'陪练示范'}
+    const label=meta[kind]||'观察'
+    q('.lr-hero small').textContent=step.title?label:''
+    q('h2').textContent=step.title||label
+    q('.lr-rule').textContent=step.rule||''
+    q('.lr-text').textContent=step.text
+    q('.lr-outcome').hidden=q('.lr-goal').hidden=!intro
+    if(intro){
+      q('.lr-outcome p').textContent=step.win
+      q('.lr-goal p').textContent=step.goal
+    }
+    frame.inert=intro||kind==='concept'
+    guide.setAttribute('aria-modal',String(frame.inert))
+    body.scrollTop=0
   }
   function label(i){return (done.has(i)?'✓ ':'')+(cards?'':(i+1)+' · ')+parts[i].title}
   async function show(c,i,restart=true){
@@ -92,22 +189,26 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
     btn('locate').hidden=!step.target
     btn('next').hidden=!!step.target
     btn('next').disabled=true
-    btn('next').textContent=!last?'继续 →':practice?'返回对局':c+1<parts.length?(cards?'下一张':'下一章'):done.size+Number(!done.has(c))===parts.length?'完成教学':'继续学习'
+    btn('next').textContent=step.kind==='intro'?'认识棋桌 →':step.kind==='tour'&&part.steps[i+1]?.kind!=='tour'?'进入本局 →':
+      !last?'继续 →':practice?'返回对局':c+1<parts.length?(cards?'下一张':'下一章'):done.size+Number(!done.has(c))===parts.length?'完成教学':'继续学习'
     progress.max=part.steps.length;progress.value=i+1
     q('.lr-count').textContent=(i+1)+' / '+part.steps.length
-    say(step.target?'操作':step.advance?'演示':'观察',step.text)
+    peek(false)
+    say(step)
     try{
-      await table.load(part,i,restart)
+      const geometry=await table.load(part,i,restart)
       if(!active()||version!==token)return
+      position(geometry)
       Object.assign(shell.dataset,{chapter:c,step:i,ready:'yes'})
       btn('next').disabled=false
       if(!practice&&(i||c||started))save()
+      if(step.kind==='intro'||step.kind==='concept')btn('next').focus({preventScroll:true})
     }catch(e){if(version===token)error(e)}
   }
   frame.onload=async()=>{
     try{
       if(!active())return
-      table=await frame.contentWindow.lessonTable(id,cards,{next,remind,error})
+      table=await frame.contentWindow.lessonTable(id,cards,{next,remind,error,position})
       parts=table.chapters
       if(!active())return
       done=new Set((Array.isArray(prior.done)?prior.done:[]).filter(i=>Number.isInteger(i)&&parts[i]))

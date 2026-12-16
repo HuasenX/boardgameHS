@@ -21,7 +21,18 @@ function run(n){
       assert.ok(step.target&&option,step.text)
       const {operation,count}=step.command
       if(operation)assert.ok(option.operations.includes(operation),step.text)
-      if(count>1)assert.ok(option.allocation.max>=count)
+      if(count>1){
+        const {start,max}=option.allocation
+        assert.ok(max>=count)
+        // The arrow changes the resulting influence, not the amount added.
+        const before=c.steps.indexOf(step)
+        const arrows=c.steps.slice(before-count+1,before)
+        for(const [i,arrow] of arrows.entries()){
+          assert.equal(arrow.target,'dialog[open] [data-more]')
+          assert.ok(arrow.text.endsWith(' '+(start+i+2)+'。'),arrow.text)
+          assert.ok(arrow.context)
+        }
+      }
       state=c.play(state,{...step.command,serial:room.view.serial})
     }
     if(step.advance)state=step.advance(state)
@@ -30,6 +41,41 @@ function run(n){
   assert.equal(state.dice.length,0)
   return boards
 }
+
+test('新手先了解胜负和牌桌，再学习概念并按规则操作',()=>{
+  const [intro,...steps]=chapters[0].steps
+  assert.equal(intro.kind,'intro')
+  assert.ok(intro.title&&intro.goal&&intro.text.includes('苏联')&&intro.text.includes('美国'))
+  for(const outcome of ['20 分','欧洲','核战','10 回合'])assert.ok(intro.win.includes(outcome))
+  const tours=steps.slice(0,steps.findIndex(step=>step.kind!=='tour'))
+  assert.ok(tours.length>=6&&tours.length<=10)
+  assert.ok(tours.every(step=>step.title&&step.focus&&!step.target&&!step.advance))
+  assert.ok(!steps.slice(tours.length).some(step=>step.kind==='tour'))
+  assert.ok(tours.some(step=>step.focus==='[data-fold="hand"]'))
+  for(const chapter of chapters){
+    const first=chapter.steps.findIndex(step=>step.target)
+    assert.ok(first>0&&chapter.steps.slice(0,first).some(step=>step.kind==='concept'))
+    assert.ok(chapter.steps.findLastIndex(step=>step.submit)<chapter.steps.length-1)
+    for(const step of chapter.steps){
+      if(step.target)assert.ok(step.rule&&step.rule!==step.text,step.text)
+      assert.ok((step.rule||'').length+step.text.length<=60,step.text)
+    }
+  }
+})
+
+test('桌面侧栏与手机底栏均能找到记录和牌局入口',()=>{
+  const logs=chapters[0].steps.find(step=>step.kind==='tour'&&step.title.includes('记录')).focus
+  const piles=chapters[3].steps.find(step=>step.target&&step.text.includes('牌库')).target
+  for(const [key,selector] of Object.entries({logs,piles})){
+    const candidates=[0,1].map(()=>({getClientRects:()=>[]}))
+    for(const visible of [0,1]){
+      const doc={querySelectorAll:selector=>selector==='[data-info="'+key+'"]'?candidates:[]}
+      candidates[visible].getClientRects=()=>[{}]
+      assert.equal(selector(doc),candidates[visible])
+      candidates[visible].getClientRects=()=>[]
+    }
+  }
+})
 
 test('真实牌桌教学 · 部署、秘密头条和行动接续，开局无隐藏手牌泄露',()=>{
   assert.equal(chapters.length,10)
@@ -52,6 +98,8 @@ test('真实牌桌教学 · 部署、秘密头条和行动接续，开局无隐�
 test('真实牌桌教学 · 先行事件交还行动，政变成败、核战与调整',()=>{
   const events=run(4),coups=run(5),alignment=run(6)
   assert.ok(events[1].removed.includes(9)&&events[1].flags[9])
+  assert.deepEqual(events[1].inf.vietnam,[2,0])
+  assert.equal(control(events[1],'vietnam'),0)
   assert.deepEqual(events.at(-1).inf.romania,[5,3])
   assert.deepEqual(events.at(-1).receipts.at(-1).eventResult.choices.map(r=>r.country),['romania'])
   assert.deepEqual(coups[2].inf.iran,[2,0])
@@ -72,6 +120,7 @@ test('真实牌桌教学 · 太空第二次尝试、支配、内战奖励和六�
   assert.deepEqual(space.at(-1).space,[3,0])
   assert.deepEqual(space.at(-1).spaceAttempts,[2,0])
   assert.deepEqual(breakdown(ca[0],'ca').levels,[1,1])
+  assert.deepEqual(breakdown(ca[0],'ca').points,[5,2])
   assert.deepEqual(breakdown(ca[2],'ca').levels,[2,1])
   assert.deepEqual(breakdown(ca[2],'ca').points,[7,2])
   assert.equal(ca.at(-1).vp,-5)

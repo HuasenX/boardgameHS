@@ -48,6 +48,14 @@ with base['local_server']() as url,sync_playwright() as pw:
                     assert frame.locator('#table > *').count()
                     if i==1 and first and w in (390,1280):
                         first=False
+                        tap(page.locator('[data-lr=peek]'))
+                        assert not page.locator('.lr-guide').is_visible()
+                        assert not page.locator('.lr-shade').is_visible()
+                        assert page.locator('.lr iframe').evaluate('f=>f.inert')
+                        tap(page.locator('[data-lr=peek]'))
+                        wait(c,i)
+                        assert page.locator('.lr-guide').is_visible()
+                        assert page.locator('.lr-ring').is_visible()
                         tap(page.locator('[data-lr=prev]'))
                         wait(0,0)
                         i=0

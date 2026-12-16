@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {placement} from '../ui/lesson-layout.js'
 import {JSDOM} from 'jsdom'
 import {games} from '../games/index.mjs'
 import {tutorial,lessonLabel} from '../ui/tutorial.js'
@@ -68,7 +69,9 @@ test('引导器按账号恢复章节及按钮步骤，独立练习不写进度',
     assert.equal(q('.lr').dataset.ready,'yes')
   }
   const next=async()=>{handlers.next();await Promise.resolve()}
+  w.localStorage.setItem('guided-v2:gomoku:guest',JSON.stringify({started:true,chapter:1,index:1}))
   await begin()
+  assert.deepEqual(replay,[0,0,true])
   assert.equal(lessonLabel('gomoku'),'新手教学')
   assert.ok(q('[data-lr=next]').hidden)
   await next()
@@ -89,4 +92,39 @@ test('引导器按账号恢复章节及按钮步骤，独立练习不写进度',
   for(let i=0;i<4;i++)await next()
   assert.ok(q('.lr-end [data-do="ai:gomoku"]'))
   assert.equal(lessonLabel('gomoku'),'复习教学')
+})
+
+test('每套教学先讲玩法、胜负和本局目标，再导览棋桌。每次动手前解释原因',async()=>{
+  const lessons=[deck]
+  for(const id of Object.keys(games).filter(id=>id!=='poles')){
+    lessons.push((await import('../ui/learn-'+id+'.js')).chapters)
+  }
+  for(const chapters of lessons){
+    const [first]=chapters
+    const [intro,...rest]=first.steps
+    assert.equal(intro.kind,'intro',first.title)
+    assert.ok(intro.title&&intro.text&&intro.win&&intro.goal&&!intro.target&&!intro.focus)
+    const start=rest.findIndex(step=>step.target)
+    const tour=rest.slice(0,start).filter(step=>step.kind==='tour')
+    assert.ok(start>=3&&tour.length>=3,first.title)
+    assert.ok(tour.every(step=>step.title&&step.focus&&step.text))
+    for(const {steps,title} of chapters)for(const step of steps){
+      if(step.target)assert.ok(step.rule?.trim()&&step.text.trim(),title+' '+step.text)
+      if(step.kind==='concept')assert.ok(step.title&&!step.target&&!step.focus,title)
+    }
+  }
+})
+
+test('说明框避开高亮位置和关联信息，保持在窗口内',()=>{
+  const separate=(a,b)=>a.x+a.w<=b.x||a.y+a.h<=b.y||b.x+b.w<=a.x||b.y+b.h<=a.y
+  for(const [width,height] of [[320,525],[390,801],[844,347],[820,1120],[1280,670]]){
+    for(const x of [0,width/2,width-40])for(const y of [0,height/2,height-40]){
+      const a={x,y,w:40,h:40}
+      const b={...a,x:x?x-50:50}
+      const card=placement(width,height,a,b,()=>145)
+      assert.ok(card&&card.x>=0&&card.y>=0&&card.x+card.w<=width&&card.y+card.h<=height)
+      assert.ok(separate(card,a)&&separate(card,b))
+      assert.equal(card.h,145)
+    }
+  }
 })

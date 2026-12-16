@@ -11,7 +11,7 @@ errors = []
 
 def practice(page, trigger, index, label):
     before=base['read_room'](page)
-    progress="""() => Object.entries(localStorage).filter(([k])=>k.startsWith('guided-v2:'))"""
+    progress="""() => Object.entries(localStorage).filter(([k])=>k.startsWith('guided-v3:'))"""
     old=page.evaluate(progress)
     writes=[]
     def track(req):
@@ -23,7 +23,7 @@ def practice(page, trigger, index, label):
     assert int(dialog.locator('.lr').get_attribute('data-chapter'))==index
     assert dialog.evaluate('d=>d.clientWidth+1>=d.scrollWidth')
     frame=page.frame_locator('#quick-drill iframe')
-    for n in range(3):
+    for n in range(25):
         if frame.locator('[data-guided=act]').count():
             frame.locator('[data-guided=act]').click()
             dialog.locator(f'.lr[data-ready=yes][data-step="{n+1}"]').wait_for()

@@ -45,12 +45,16 @@ test('脚手架 · 两次生成保留既有游戏，生成的测试可独立运�
   t.after(()=>window.close())
   const root=window.document.querySelector('main')
   const chapter=chapters[0]
+  const [intro,tour]=chapter.steps
+  assert.ok(intro.kind==='intro'&&intro.win&&intro.goal)
+  assert.equal(tour.kind,'tour')
   let state=chapter.start()
   for(const step of chapter.steps){
     const room={...chapter.room(state),tutorial:true}
     extraCatalogue['sky-port'].ui.renderTable(root,room,action=>{state=chapter.play(state,action)})
     const target=root.querySelector(step.target||step.focus)
-    assert.ok(target)
+    if(step.target||step.focus)assert.ok(target)
+    if(step.target)assert.ok(step.rule)
     if(step.submit){
       const old=state.serial
       target.click()

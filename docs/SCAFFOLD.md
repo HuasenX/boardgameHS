@@ -55,7 +55,9 @@ npm run dev
 - `start()` 创建新局面，固定牌序、随机结果、执子方、陪练行动与其他决策前提。
 - `room(state)` 返回当前玩家可见的桌面数据，至少包含房间标识、席位、玩家、游戏 ID、状态、视角、日志和结果。用正式引擎生成视角。
 - `play(state,action)` 用正式引擎执行玩家提交并返回新状态。
-- `steps` 依次标注真实界面。例如 `{text:'点 1 号牌，保留大牌。',target:'[data-card="1"]',submit:true}`。只打开菜单的步骤省略 `submit`。未指定 `target` 时为观察步，可用 `focus` 标记说明对象。定位器支持 CSS 选择器或 `(doc,room)=>Element`。需要移动镜头时用 `enter(doc,room)`。需要模拟陪练或切换局面时用 `advance(state)` 返回新状态。
+- `steps` 是按序运行的实战脚本。首章以 `{kind:'intro',title,text,win,goal}` 开场，依次说明玩法、胜负和本局目标。随后放至少三个 `{kind:'tour',title,text,focus}` 分别介绍玩家需要看懂的区域。首个操作前应覆盖全部主要区域。
+- `{kind:'concept',title,text}` 用于解释新机制或交代新的预设局面。开场与概念居中显示，不带目标。局部观察用 `{focus,text}`，行动用 `{rule:'首轮只值一枚星标，保留大牌更有利。',text:'点 1 号牌。',target:'[data-card="1"]',submit:true}`。只开菜单时省略 `submit`，仍要写明 `rule`。玩家只点真实目标。
+- `focus`、`target` 和可选的 `context` 支持 CSS 选择器或 `(doc,room)=>Element`。用 `context` 标记需要同时看见的关联区域，如另一枚棋子。优先定位具体对象，给说明框留下空间。响应式布局有多个版本时选择可见对象。用 `enter(doc,room)` 移动镜头，用 `advance(state)` 执行陪练行动或切换到预设局面并返回新状态。
 - 可选导出 `recommend(view,seat)`，返回从 0 开始的推荐章节序号。用于从房间规则进入练习。
 
 进度仅保存章节、步骤和完成标记。回退及刷新从章节开头重放真实按钮事件。为控件提供稳定的属性，确保目标在小屏幕可见，避免定时器、随机 AI 或服务端依赖。用 `node --test tests/new-game.test.mjs` 检查生成的实战出牌及最终分数，体验要求见[开发手册](GAME-DEVELOPMENT.md)。

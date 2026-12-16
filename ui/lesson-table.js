@@ -1,22 +1,55 @@
 // A separate document keeps the live table's map, open menus and pending
 // selections intact. No account, API client, room polling or real send here.
-const root=document.querySelector('#table'),cue=document.querySelector('#cue')
+const root=document.querySelector('#table')
 const tick=()=>new Promise(resolve=>requestAnimationFrame(resolve))
 let target,mark,chapter,step,room,state,table,run=0,submitted,report,busy=true,synthetic=false
 
-function position(){
-  if(!mark?.isConnected)return
-  const {left,top,width,height}=mark.getBoundingClientRect()
-  const pad=width<42?3:2
-  cue.classList.toggle('below',top<29)
-  cue.classList.toggle('small',width<180&&height<145)
-  Object.assign(cue.style,{left:left-pad+'px',top:top-pad+'px',width:width+2*pad+'px',height:height+2*pad+'px'})
+// Measure after scrolling and clipping, including when the game opens a
+// native dialog above the board. The outer page paints both mask and coach.
+function bounds(node){
+  if(!node?.isConnected)return null
+  let {left,top,right,bottom}=node.getBoundingClientRect()
+  const limit=(x,y,r,b)=>{
+    left=Math.max(left,x);top=Math.max(top,y)
+    right=Math.min(right,r);bottom=Math.min(bottom,b)
+  }
+  limit(0,0,innerWidth,innerHeight)
+  for(let el=node.parentElement;el;el=el.parentElement){
+    const css=getComputedStyle(el)
+    if(css.display==='contents')continue
+    if(css.overflowX==='visible'&&css.overflowY==='visible'||el===document.body)continue
+    const r=el.getBoundingClientRect()
+    limit(r.left,r.top,r.right,r.bottom)
+    if(el.matches('dialog[open]')||css.position==='fixed')break
+  }
+  return right>left&&bottom>top?{x:left,y:top,w:right-left,h:bottom-top}:null
 }
+function find(ref){
+  return typeof ref==='function'?ref(document,room):ref?document.querySelector(ref):null
+}
+function geometry(){
+  const spot=bounds(mark)
+  const context=step?.context?find(step.context):target?.closest('dialog')||
+    target?.closest('.cg-board,.ts-amount,.bb-hand,.ts-fan')
+  const panel=target?.closest('dialog')
+  return {spot,other:context!==mark?bounds(context):null,
+    panel:panel&&panel!==context&&panel.contains(context)?bounds(panel):null}
+}
+function position(){
+  if(!busy&&mark)report.position(geometry())
+}
+let scheduled
+function update(){
+  cancelAnimationFrame(scheduled)
+  scheduled=requestAnimationFrame(position)
+}
+window.addEventListener('scroll',update,true)
+const observer=new ResizeObserver(update)
+observer.observe(root)
 function unmark(){
-  mark?.removeAttribute('data-guided')
+  if(mark){mark.removeAttribute('data-guided');observer.unobserve(mark)}
   target=null
   mark=null
-  if(cue.matches(':popover-open'))cue.hidePopover()
 }
 function point(node){
   unmark()
@@ -24,18 +57,21 @@ function point(node){
   mark=node
   if(step.target)target=node
   node.setAttribute('data-guided',target?'act':'look')
-  cue.classList.toggle('observe',!target)
   node.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'})
-  cue.showPopover()
+  observer.observe(node)
   position()
 }
-window.addEventListener('scroll',position,true)
-window.addEventListener('resize',()=>requestAnimationFrame(position))
-new ResizeObserver(position).observe(root)
-function locate(){
-  const ref=step.target||step.focus
-  return typeof ref==='function'?ref(document,room):ref?document.querySelector(ref):null
-}
+window.addEventListener('resize',()=>{
+  if(busy||!mark)return
+  requestAnimationFrame(()=>{
+    if(busy||!mark)return
+    const current=locate()
+    if(current&&current!==mark)point(current)
+    if(!bounds(mark))mark.scrollIntoView({block:'center',inline:'nearest'})
+    update()
+  })
+})
+function locate(){return find(step.target||step.focus)}
 function render(next){
   state=next
   room={...chapter.room(state),tutorial:true}
@@ -52,7 +88,7 @@ async function resolveStep(token,replaying=false){
   if(step.target||step.focus){
     do{
       node=locate()
-      if(node&&!node.disabled&&(replaying||node.getClientRects().length))break
+      if(node&&(!step.target||!node.disabled)&&(replaying||node.getClientRects().length))break
       await tick()
       if(token!==run)return
     }while(performance.now()<until)
@@ -62,6 +98,7 @@ async function resolveStep(token,replaying=false){
   if(replaying)return node
   point(node)
   busy=false
+  return geometry()
 }
 async function after(token){
   // UI handlers may set up their menu or invoke send at the end of a click.
@@ -107,7 +144,7 @@ async function load(part,index,restart){
     }
   }
   step=chapter.steps[index]
-  await resolveStep(token)
+  return resolveStep(token)
 }
 async function complete(token){
   try{
@@ -149,7 +186,7 @@ window.lessonTable=async(id,cards,callbacks)=>{
   const view=['reversi','gomoku'].includes(id)?'classic':id==='twilight'?'ts':id
   const [ui,course]=await Promise.all([import('./'+view+'.js'),import('./learn-'+id+(cards?'-cards':'')+'.js')])
   table=ui
-  return {chapters:course.chapters,load,
+  return {chapters:course.chapters,load,geometry,
     proceed(){if(!busy&&!step.target){prepare();complete(run)}},
     locate(){
       if(busy)return

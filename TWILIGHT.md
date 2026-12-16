@@ -4,7 +4,7 @@
 
 ## 固定步骤教学
 
-[基础教学](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight)用 10 章实战演练部署、头条、影响力、事件先后、政变、调整、太空、区域计分、中国牌与胜负。局面和骰点均已固定。另有[逐张演练](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight/cards)，可按编号跳转 110 张牌。每张牌演示一种实际结算路径，部分后续选择由陪练执行。两门课程分别保存本机进度。连续头条可一次确认，最近 32 项结算支持回看，完整行动记录另行保留。
+[基础教学](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight)共 10 章 161 步。先了解双方目标、获胜方式和核战风险，再看懂状态栏、地图、操作区和记录。接下来演练部署、头条、影响力、事件先后、政变、调整、太空、区域计分、中国牌与胜负。局面和骰点均已固定。另有[逐张演练](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight/cards)，共 521 步，可按编号跳转 110 张牌。每张牌演示一种实际结算路径，部分后续选择由陪练执行。两门课程分别保存本机进度。连续头条可一次确认，最近 32 项结算支持回看，完整行动记录另行保留。
 
 ## 在两台设备上进行一局
 

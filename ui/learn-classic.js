@@ -33,19 +33,22 @@ export function classic(game,n) {
       }
     }
   }
-  const place=(key,text)=>({text,target:cell(key),submit:true})
-  const show=(text,advance,focus='.cg-report')=>({text,focus,advance})
-  const preview=(key,instruction,result)=>[
-    {target:'[data-guard]',text:'点「防误触」开启预览。实战中默认单击就会落子，开启后可以先检查位置。'},
-    {target:cell(key),text:instruction},
-    {target:'[data-commit]',submit:true,text:result+'点「落子 '+key+'」提交。'}
+
+  const tour=(title,focus,text)=>({kind:'tour',title,focus,text})
+  const concept=(title,text)=>({kind:'concept',title,text})
+  const place=(key,rule,text,context)=>({rule,text,context,target:cell(key),submit:true})
+  const show=(text,advance,focus='.cg-report',context)=>({text,focus,advance,context})
+  const preview=(key,rule,result,context)=>[
+    {target:'[data-guard]',rule:'默认点一下就会落子。先开预览，手指点偏了也能改。',text:'点「防误触」把它打开。'},
+    {target:cell(key),rule,context,text:'点 '+key+' 预览这一手。'},
+    {target:'[data-commit]',submit:true,context:cell(key),rule:result,text:'点「落子 '+key+'」确认。'}
   ]
-  const review=(ply,instruction)=>[
-    {target:'.cg-side summary',text:'展开「棋谱与回放」。每一手都记录了落点和结果，随时可回看。',
+  const review=(ply,rule,context)=>[
+    {target:'.cg-side summary',rule:'想看清刚才的变化，可以回到任意一手。回放不会改变棋局。',text:'展开「棋谱与回放」。',
       enter(doc){doc.querySelector('.cg-side details').open=false}},
-    {target:'.cg-timeline [data-ply="'+ply+'"]',text:'点棋谱中的第 '+ply+' 手，回到这一手刚落下的时刻。',
+    {target:'.cg-timeline [data-ply="'+ply+'"]',rule:'棋谱按时间倒序排列，刚下完的那一手在最上面。',text:'点第 '+ply+' 手的记录。',
       enter(doc){doc.querySelector('.cg-side details').open=true}},
-    {target:'[data-live]',text:instruction+'回放中不能落子。点「返回棋局」继续。'}
+    {target:'[data-live]',rule,context,text:'点「返回棋局」继续下棋。'}
   ]
-  return {chapter,place,show,reply,setup,preview,review,cell}
+  return {chapter,place,show,reply,setup,preview,review,cell,tour,concept}
 }

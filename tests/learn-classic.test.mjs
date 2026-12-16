@@ -30,6 +30,34 @@ function snapshots(course) {
 }
 
 for(const [engine,course,n] of [[gomoku,five,15],[reversi,flip,8]]){
+  test((n===15?'五子棋':'黑白棋')+'先介绍玩法和胜负，再逐区看棋盘，然后才动手',()=>{
+    const [intro,...start]=course.chapters[0].steps
+    assert.equal(intro.kind,'intro')
+    assert.ok(intro.title&&intro.text&&intro.win&&intro.goal)
+    assert.match(intro.text,/执黑|黑子/)
+    assert.match(intro.text,/白/)
+    assert.match(intro.win,/平局/)
+    const first=start.findIndex(s=>s.target)
+    assert.ok(first>=4&&first<=6)
+    const tours=start.slice(0,first)
+    assert.ok(tours.every(t=>t.kind==='tour'&&t.title&&t.focus&&!t.advance&&!t.submit))
+    assert.equal(new Set(tours.map(s=>s.focus)).size,tours.length)
+    for(const key of ['.cg-board','.cg-players','.cg-status','.cg-side summary'])
+      assert.ok(tours.some(t=>t.focus===key))
+    for(const chapter of course.chapters) {
+      for(const [i,s] of chapter.steps.entries()){
+        if(s.target){
+          assert.ok(s.rule&&s.rule!==s.text,s.text)
+          assert.ok(s.rule.length+s.text.length<=60,s.text)
+          if(s.submit)assert.ok(chapter.steps[i+1]?.focus&&!chapter.steps[i+1].target)
+        }
+        if(s.kind==='intro'||s.kind==='concept'){
+          assert.ok(s.title&&s.text)
+          assert.ok(!s.target&&!s.focus&&!s.advance)
+        }
+      }
+    }
+  })
   test((n===15?'五子棋':'黑白棋')+'教学全程点正式棋盘，演练防误触、提交、回放与预置对手回合',async t=>{
     const {window}=new JSDOM('<main><div id="table"></div></main>',{url:'https://test.invalid'})
     const {document}=window
@@ -62,11 +90,17 @@ for(const [engine,course,n] of [[gomoku,five,15],[reversi,flip,8]]){
         assert.ok(step.text)
         const room=chapter.room(state)
         step.enter?.(document,room)
+        if(step.kind==='intro'||step.kind==='concept')continue
+        if(step.context){
+          const context=q(step.context)
+          assert.ok(context,step.context+' · '+step.text)
+          assert.equal(context.closest('[hidden]'),null)
+        }
         const selector=step.target||step.focus
         const node=q(selector)
         assert.ok(node,selector+' · '+step.text)
+        assert.equal(node.closest('[hidden]'),null)
         if(step.target){
-          assert.equal(node.closest('[hidden]'),null)
           assert.notEqual(node.getAttribute('aria-disabled'),'true')
           assert.ok(!node.disabled)
           sent=null
@@ -110,6 +144,10 @@ for(const [engine,course,n] of [[gomoku,five,15],[reversi,flip,8]]){
 
 test('五子棋教学覆盖堵四、双活三、长连及满盘平局',()=>{
   const step=snapshots(five)
+  assert.equal(step(0)[1].last,cell('H8',15))
+  assert.deepEqual(step(2)[1].moves.slice(-1),[cell('G8',15)])
+  assert.equal(step(4)[1].line.length,5)
+  assert.equal(step(4)[1].result.winner,0)
   for(const i of [5,7]){
     const [before,after]=step(i)
     assert.equal(move(gomoku,{...before,turn:1},after.last).result.winner,1)
@@ -125,6 +163,13 @@ test('五子棋教学覆盖堵四、双活三、长连及满盘平局',()=>{
 
 test('黑白棋教学覆盖多向夹击、禁止连锁、送角、自动跳过与有空格终局',()=>{
   const step=snapshots(flip)
+  assert.deepEqual(reversi.view(step(0)[1]).counts,[4,1])
+  assert.deepEqual(reversi.view(step(1)[0]).counts,[3,3])
+  assert.deepEqual(reversi.view(step(1)[1]).counts,[5,2])
+  assert.deepEqual(step(2)[1].flipped.sort((a,b)=>a-b),[cell('D3',8),cell('E4',8)])
+  assert.equal(step(6)[0].board[cell('D4',8)],2)
+  assert.deepEqual(step(6)[1].flipped,['G7','F6','E5'].map(k=>cell(k,8)))
+  assert.deepEqual(reversi.view(step(10)[0]).counts,[38,25])
   assert.equal(step(3)[1].flipped.length,3)
   assert.deepEqual(step(4)[1].flipped,[cell('D4',8)])
   assert.equal(step(4)[1].board[cell('E4',8)],2)

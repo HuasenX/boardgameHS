@@ -4,16 +4,18 @@
 
 ## 先学一局
 
-点大厅游戏卡片的「新手教学」即可匿名进入预设对局。按金框点真实手牌、棋盘或按钮，青框提示观察局面变化。可以回到上一步、重来本章或切换章节。基础教学和逐张演练的进度按访客、账号分别保存在本机。新版课程从第一章开始，旧版答题记录不映射为新步骤。
+点大厅游戏卡片的「新手教学」即可匿名进入预设对局。先看居中说明，了解玩法、胜负和本局目标，再跟着青框熟悉棋桌。每次动手前会解释当前规则与选择原因，按金框点真实手牌、棋盘或按钮。点「看棋桌」暂时收起引导，点「看引导」回到当前步骤。
+
+可回到上一步、重来本章或切换章节。基础教学与逐张演练分别为访客和各账号保存在本机。新版重排了步骤，从开场重新开始，不改动正式对局和存档。
 
 对局中从「规则」打开局内教学，随时返回原来的操作。练习不提交行动，不覆盖课程进度。正式对局的计时和同步继续运行，收到新局面时自动返回。我的对局优先列出需要你行动的房间。
 
 | 教学 | 基础课程 | 练习 |
 | --- | --- | --- |
-| [工业革命：伯明翰](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/brass) | 11 章 119 步 | 从建厂、借用资源到两次计分和运河短局 |
-| [冷战热斗](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight) | 10 章 132 步 | 地图、事件、行动、计分，另有 [110 张逐张演练](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight/cards) |
-| [五子棋](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/gomoku) | 4 章 34 步 | 四个方向、攻守、长连和平局 |
-| [黑白棋](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/reversi) | 4 章 28 步 | 夹击、争角、跳过和终局 |
+| [工业革命：伯明翰](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/brass) | 11 章 150 步 | 从建厂、借用资源到两次计分和运河短局 |
+| [冷战热斗](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight) | 10 章 161 步 | 地图、事件、行动、计分，另有 [110 张逐张演练，共 521 步](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight/cards) |
+| [五子棋](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/gomoku) | 4 章 44 步 | 四个方向、攻守、长连和平局 |
+| [黑白棋](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/reversi) | 4 章 40 步 | 夹击、争角、跳过和终局 |
 
 ## 开始
 
