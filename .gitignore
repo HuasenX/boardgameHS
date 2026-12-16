@@ -8,3 +8,5 @@ dist
 
 # User-supplied card photos are local deployment inputs.
 art/ts/
+# Local illustrations extracted from user-supplied Birmingham rulebooks.
+art/brass/

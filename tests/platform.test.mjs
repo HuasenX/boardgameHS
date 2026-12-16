@@ -85,7 +85,7 @@ test('所有 AI 对局均能通过 HTTP 接口结束',async()=>{
     let count=0
     while(room.status==='playing' && count++<1200){
       const {round,ply,legal}=room.view
-      const action=game==='twilight'?games.twilight.bot(JSON.parse(db.db.prepare('SELECT state FROM rooms WHERE id=?').get(room.id).state),0):game==='poles'?{round,plan:[2,2,1,1,1,0]}:{ply,index:legal[0]}
+      const action=['twilight','brass'].includes(game)?games[game].bot(JSON.parse(db.db.prepare('SELECT state FROM rooms WHERE id=?').get(room.id).state),0):game==='poles'?{round,plan:[2,2,1,1,1,0]}:{ply,index:legal[0]}
       room=(await user('rooms/'+room.id+'/play',{action})).room
     }
     assert.equal(room.status,'finished')
@@ -200,4 +200,64 @@ test('中国内战：人机房间支持两种开局，规则与可选牌组相�
   const other=(await player('rooms',{game:'gomoku',civilWar:true,ai:true})).room
   assert.equal(other.civilWar,false)
   db.db.close()
+})
+
+test('伯明翰 · 多真人及人机混合的整局跨时代重连，归档逐版还原',async t=>{
+  const {decodeArchive}=await import('../server/archive.mjs')
+  const {rmSync}=await import('node:fs')
+  const dir=mkdtempSync(join(tmpdir(),'brass-room-'))
+  const filename=join(dir,'test.db')
+  let db=openDatabase(filename)
+  t.after(()=>{db.db.close();rmSync(dir,{recursive:true,force:true})})
+  const people=Array.from({length:4},()=>client(()=>db))
+  for(const [i,call] of people.entries())await call('register',{name:'实测玩家'+i,password:'brass-integration'})
+  for(const [n,bots] of [[2,[]],[3,[1]],[4,[]],[4,[2,3]]]){
+    const owner=people[0]
+    const start=(await owner('rooms',{game:'brass',capacity:n})).room
+    const key='rooms/'+start.id
+    let room=start
+    for(let seat=1;seat<n;seat++){
+      const ai=bots.includes(seat)
+      const command=ai?{version:room.version,add:true,seat}:{}
+      room=(await (ai?owner:people[seat])(key+(ai?'/bot':'/join'),command)).room
+    }
+    room=(await owner(key+'/start',{version:room.version})).room
+    let reloaded=false
+    for(let i=0;room.status==='playing'&&i<220;i++){
+      const seat=room.view.turn
+      assert.ok(!bots.includes(seat))
+      const call=people[seat]
+      const observed=(await call(key)).room
+      if(!reloaded&&observed.view.era==='rail'){
+        db.db.close()
+        db=openDatabase(filename)
+        assert.deepEqual((await call(key)).room,observed)
+        reloaded=true
+      }
+      observed.view.players.forEach((p,j)=>{
+        assert.equal(Array.isArray(p.hand),seat===j)
+        assert.equal(typeof p.discard,'number')
+      })
+      const raw=db.db.prepare('SELECT state FROM rooms WHERE id=?').get(room.id).state
+      const action=games.brass.bot(JSON.parse(raw),seat)
+      if(i===0){
+        await people[(seat+1)%n](key+'/play',{action},bots.includes((seat+1)%n)?403:409)
+      }
+      room=(await call(key+'/play',{action})).room
+      if(i===0)await call(key+'/play',{action},409)
+    }
+    assert.ok(reloaded)
+    assert.equal(room.status,'finished')
+    assert.equal(room.view.settlements.length,2)
+    for(let i=0;i<n;i++)if(!bots.includes(i)){
+      const final=(await people[i](key)).room
+      assert.deepEqual(final.logs,room.logs)
+      assert.deepEqual(final.result,room.result)
+    }
+    const events=db.db.prepare('SELECT state,version FROM room_events WHERE room_id=? ORDER BY version').all(room.id)
+    assert.equal(events.length,room.version)
+    let state=null
+    for(const record of events)state=await decodeArchive(state,record.state,record.version)
+    assert.equal(state,db.db.prepare('SELECT state FROM rooms WHERE id=?').get(room.id).state)
+  }
 })

@@ -1,12 +1,14 @@
 import {cursor,unpack,waitingForOpponent} from './room-sync.js'
 import { games } from '../games/index.mjs'
 import * as twilight from './ts.js'
+import * as brass from './brass.js'
 import * as poles from './table.js'
 import * as classic from './classic.js'
 import { extraCatalogue } from './extra-catalogue.js'
 
 const catalogue = {
   twilight:{title:'冷战热斗',type:'策略',time:'120–180',level:'困难',line:'执掌美国或苏联，在十个回合的历史事件与全球博弈中争夺影响力。',cover:'space',poster:'poles',ui:twilight},
+  brass:{title:'工业革命：伯明翰',type:'策略',time:'60–120',level:'困难',line:'从运河走向铁路，在英格兰中部兴建工厂、争夺市场，经营跨越百年的产业。',ui:brass},
   poles: {title:'两极之间',type:'策略',time:'10–15',level:'中等',line:'回到冷战年代，在六大洲秘密部署影响力，争夺世界格局的主导权。',cover:'space',ui:poles},
   gomoku:{title:'五子棋',type:'棋类',time:'5–10',level:'简单',line:'方寸棋盘，黑白交锋。抢先连成五子，在攻守转换间赢下棋局。',ui:classic},
   reversi:{title:'黑白棋',type:'棋类',time:'10–20',level:'中等',line:'夹击对手，翻转棋子。巧妙占领四角，让最后一步也能改变全局。',ui:classic},
@@ -59,7 +61,8 @@ async function api(path,body,extra={},signal){
   if(!r.ok||d.error) throw Object.assign(Error(d.error||'请求失败'),{status:r.status})
   return d
 }
-const cover=k=>`<img class="cover" src="/art/${catalogue[k].cover||k}.webp" alt="">`
+const artwork=(k,variant)=>'/art/'+(catalogue[k][variant]||k)+(k==='brass'?'.svg':'.webp')
+const cover=k=>`<img class="cover" src="${artwork(k,'cover')}" alt="">`
 const meta=k=>`<span class="meta"><span>${icon('rooms',17)}${groupGame(k)?'2–'+games[k].maxPlayers:'2'} 人</span><span>${icon('clock',16)}${catalogue[k].time} 分钟</span><span>${icon('level',16)}${catalogue[k].level}</span></span>`
 const joinBtn=()=>button('join',icon('enter')+'加入房间','outline join')
 function header(){
@@ -69,7 +72,7 @@ function header(){
 }
 function featured(){
   const k=ids[data.index],g=catalogue[k]
-  $('#hero').innerHTML=`<img class="poster" src="/art/${g.poster||k}.webp" alt=""><div class="wash"></div>
+  $('#hero').innerHTML=`<img class="poster" src="${artwork(k,'poster')}" alt=""><div class="wash"></div>
     <div class="heroContent"><div class="label">${icon('star',15,true)}精选游戏</div>
     <h1>${g.title}</h1>${meta(k)}<p>${g.line}</p>
     <div class="actions">${button('create:'+k,icon('plus',21)+'创建房间','primary')+button('ai:'+k,icon('bot',21)+'人机对战','outline')}</div></div>
@@ -224,7 +227,7 @@ function roomOutcome(r){
   if(result.loser===r.seat)return '落败'
   if(result.winners?.length){
     if(!result.winners.includes(r.seat))return '落败'
-    return result.winners.length>1?'共同获胜':'胜利'
+    return result.draw?'平局':result.winners.length>1?'共同获胜':'胜利'
   }
   return result.winner==null?'平局':r.seat===result.winner?'胜利':'落败'
 }
@@ -460,7 +463,7 @@ async function act(action,k){
     case 'mine':location.hash='mine';break
     case 'account':modal('我的账号',`<p>${esc(data.user)}</p>${button('logout','退出登录','outline wide')}`);break
     case 'logout':await api('logout',{});data.user=null;dlg.close();location.hash='home';route();break
-    case 'about':modal('关于同桌','<div class="rules"><p>同桌是免费的开源桌游平台。选择游戏即可邀请朋友或挑战 AI。账号和对局保存在服务器，收藏仅保存在本设备。</p><p>离开页面不会结束游戏。确认认输后，认输者判负，本局结束。房间从创建起满 48 小时自动关闭。尚未开局不计胜负，已开局则待行动的一方判负。双方需同时提交且都未提交时判和局。可在“我的对局”中查看记录。</p><p><a class="link" href="https://github.com/HuasenX/boardgameHS" target="_blank" rel="noopener noreferrer">查看开源代码</a> · MIT 许可。地图数据来自 Natural Earth，标题字体为 Noto Serif CJK。大厅插画为生成作品。《冷战热斗》原作设计为 Ananda Gupta 与 Jason Matthews，卡图取自用户提供的 1960 风格卡表。本站为非官方学习项目，中文说明根据所提供的英文资料译写。</p></div>');break
+    case 'about':modal('关于同桌','<div class="rules"><p>同桌是免费的开源桌游平台。选择游戏即可邀请朋友或挑战 AI。账号和对局保存在服务器，收藏仅保存在本设备。</p><p>离开页面不会结束游戏。确认认输后，认输者判负，本局结束。房间从创建起满 48 小时自动关闭。尚未开局不计胜负，已开局则待行动的一方判负。双方需同时提交且都未提交时判和局。可在“我的对局”中查看记录。</p><p><a class="link" href="https://github.com/HuasenX/boardgameHS" target="_blank" rel="noopener noreferrer">查看开源代码</a> · MIT 许可。地图数据来自 Natural Earth，标题字体为 Noto Serif CJK。大厅插画为生成作品。《工业革命：伯明翰》由 Gavan Brown、Matt Tolman 与 Martin Wallace 设计，依据用户提供的英文规则与零售组件资料改编。《冷战热斗》原作设计为 Ananda Gupta 与 Jason Matthews，卡图取自用户提供的 1960 风格卡表。本站为非官方学习项目，中文说明根据所提供的英文资料译写。</p></div>');break
     case 'close':dlg.close();break
     case 'login':case 'register':auth(action);break
     case 'switch':auth(k,afterLogin);break

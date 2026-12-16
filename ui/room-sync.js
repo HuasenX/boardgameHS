@@ -11,7 +11,7 @@ async function fingerprint(logs,last) {
 export async function cursor(room) {
   if(!room)return ''
   const key=stamp(room)
-  if(room.game!=='twilight'||!room.view||!globalThis.crypto?.subtle)return key
+  if(!['twilight','brass'].includes(room.game)||!room.view||!globalThis.crypto?.subtle)return key
   const last=room.view.receipts?.at(-1)
   return [key,room.logs.length,last?.number||0,await fingerprint(room.logs,last)].join(':')
 }
@@ -19,7 +19,7 @@ export async function cursor(room) {
 // Logs can shrink on undo, and the last 32 receipts form a sliding window.
 // Only reuse the old prefix when the server independently verifies it.
 export async function packet(room,known) {
-  if(!known||room.game!=='twilight'||!room.view)return {room}
+  if(!known||!['twilight','brass'].includes(room.game)||!room.view)return {room}
   const [key,n,r,hash]=known.split(':')
   const length=Number(n),last=Number(r)
   if(!key.startsWith([room.id,room.createdAt,room.seat,''].join('.'))||
@@ -29,7 +29,7 @@ export async function packet(room,known) {
   const anchor=receipts.find(entry=>entry.number===last)
   if(last&&!anchor)return {room}
   if(await fingerprint(room.logs.slice(0,length),anchor)!==hash)return {room}
-  const view={...room.view,receipts:receipts.filter(entry=>entry.number>last)}
+  const view=room.game==='brass'?room.view:{...room.view,receipts:receipts.filter(entry=>entry.number>last)}
   return {room:{...room,view,logs:room.logs.slice(length)},prefix:{key,length,last,first:receipts[0]?.number||0}}
 }
 export function unpack({room,prefix},base) {
@@ -37,6 +37,7 @@ export function unpack({room,prefix},base) {
   if(!base||stamp(base)!==prefix.key||base.logs.length!==prefix.length||
     room.id!==base.id||room.createdAt!==base.createdAt||room.seat!==base.seat||
     (base.view?.receipts?.at(-1)?.number||0)!==prefix.last)throw Error('需要重新同步对局')
+  if(room.game==='brass')return {...room,logs:base.logs.concat(room.logs)}
   const keep=(base.view?.receipts||[]).filter(entry=>entry.number>=prefix.first)
   return {...room,logs:base.logs.concat(room.logs),view:{...room.view,receipts:keep.concat(room.view.receipts)}}
 }

@@ -1,0 +1,377 @@
+"""Real Chromium, local Worker and temporary SQLite. Requires Python Playwright.
+
+    python3 tests/brass-browser.py
+    python3 tests/brass-browser.py --all
+
+The smoke test creates 2-, 3- and 4-seat waiting rooms, then plays a complete
+four-seat game with bots. --all adds complete two- and three-seat games.
+No live accounts or databases are used. Only visible UI controls submit moves.
+"""
+import argparse
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+from collections import Counter
+from contextlib import contextmanager
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SCREENS = ROOT / 'dist/brass-screens'
+DEVICES = [
+    ('laptop', 1280, 720, '铸铁工坊'),
+    ('phone', 390, 844, '特伦特河畔斯托克陶瓷厂'),
+    ('tablet', 820, 1180, '沃里克'),
+    ('landscape', 844, 390, '兰开夏'),
+]
+GAME = '.bb-game[data-serial]'
+
+
+@contextmanager
+def local_server():
+    """Use an ephemeral directory even for server-side relative paths."""
+    with tempfile.TemporaryDirectory(prefix='brass-browser-') as tmp:
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        env = {**os.environ, 'DB_FILE': str(Path(tmp) / 'test.sqlite'), 'NODE_ENV': 'production'}
+        process = subprocess.Popen(
+            ['node', str(ROOT / 'server/local.mjs'), '--host', '127.0.0.1', '--port', str(port)],
+            env=env, cwd=tmp, stdout=subprocess.PIPE, text=True)
+        try:
+            assert f'localhost:{port}' in process.stdout.readline(), 'Local server failed to start'
+            yield f'http://127.0.0.1:{port}'
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
+
+
+def click(page, selector):
+    item = page.locator(selector).first
+    if page.viewport_size['width'] <= 1024:
+        item.tap()
+    else:
+        item.click()
+
+
+def wait(page, selector):
+    page.locator(selector).first.wait_for()
+
+
+def screenshot(page, name):
+    page.screenshot(path=SCREENS / f'{name}.png', animations='disabled')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), name
+
+
+def check_board(page):
+    # Slot, merchant and link symbols must be clickable at their visual
+    # centers, even on phones. Text and underlying line strokes may overlap.
+    page.evaluate('() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
+    blocked = page.evaluate("""() => {
+      const targets = document.querySelectorAll(
+        '.bmb-hit[data-edge] > g,.bmb-hit[data-slot],.bmb-hit[data-merchant]')
+      if (targets.length < 70) return ['incomplete board']
+      return [...targets].flatMap(el => {
+        const r = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        const expected = el.closest('[data-bmb]')
+        return hit?.closest('[data-bmb]') === expected ? [] : [expected.getAttribute('aria-label')]
+      })
+    }""")
+    assert not blocked, (page.viewport_size, blocked)
+
+
+def register(browser, url, device, errors):
+    name, width, height, user = device
+    context = browser.new_context(viewport={'width': width, 'height': height},
+                                  has_touch=width <= 1024, is_mobile=width <= 1024,
+                                  locale='zh-CN')
+    context.set_default_timeout(12500)
+    page = context.new_page()
+    page.on('pageerror', lambda exc: errors.append(f'{name} {exc}'))
+    page.goto(url)
+    click(page, '[data-do=register]')
+    page.fill('[name=name]', user)
+    page.fill('[name=password]', 'test-only-brass')
+    click(page, '#dialog [type=submit]')
+    wait(page, '[data-do=account]')
+    return page
+
+
+def new_game(page, url, capacity, solo=False):
+    page.goto(url)
+    click(page, '[data-do="details:brass"]')
+    action = 'ai' if solo else 'create'
+    click(page, f'#dialog [data-do="{action}:brass"]')
+    page.select_option('#dialog [name=capacity]', str(capacity))
+    click(page, '#dialog [type=submit]')
+    wait(page, GAME if solo else '#groupLobby')
+
+
+def join(page, address):
+    page.goto(address)
+    click(page, '[data-do^="accept:"]')
+    wait(page, '#groupLobby')
+    assert not page.locator('[data-do=begin]').count()
+
+
+def read_room(page):
+    # Independent read using the browser account's own session. Never write
+    # through this channel, nor bypass the server's seat/visibility checks.
+    return page.evaluate("""async () => {
+      const r=await fetch('/api/rooms/'+location.hash.split('/')[1])
+      if (!r.ok) throw Error('Could not read room: '+r.status)
+      return (await r.json()).room
+    }""")
+
+
+def check_private(room):
+    view, seat = room['view'], room['seat']
+    assert isinstance(view['deck'], int)
+    for i, player in enumerate(view['players']):
+        assert isinstance(player['hand'], list if seat == i else int), (seat, i)
+        assert isinstance(player['discard'], int)
+
+
+def wait_version(page, room):
+    wait(page, f'{GAME}[data-serial="{room["view"]["serial"]}"]')
+
+
+def waiting(pages, url, capacity):
+    host = pages[0]
+    new_game(host, url, capacity)
+    assert host.is_disabled('[data-do=begin]')
+    join(pages[1], host.url)
+    wait(host, '.groupSeat:has-text("特伦特河畔")')
+    if capacity == 3:
+        click(host, '[data-do="addBot:2"]')
+        wait(host, '[data-do=begin]:enabled')
+        click(host, '[data-do="removeBot:2"]')
+        wait(host, '[data-do=begin]:disabled')
+        click(host, '[data-do="addBot:2"]')
+    if capacity == 4:
+        join(pages[2], host.url)
+        join(pages[3], host.url)
+        wait(host, '[data-do=begin]:enabled')
+        click(pages[2], '[data-do^="leave:"]')
+        click(pages[2], '#dialog [type=submit]')
+        pages[2].wait_for_url('**/#mine')
+        wait(host, '[data-do="addBot:2"]')
+        assert host.is_disabled('[data-do=begin]')
+        join(pages[2], host.url)
+        wait(pages[1], '.groupStatus:has-text("4 / 4")')
+        screenshot(pages[1], 'phone-wait')
+    humans = pages[:2] if capacity == 3 else pages[:capacity]
+    wait(host, '[data-do=begin]:enabled')
+    click(host, '[data-do=begin]')
+    for i, p in enumerate(humans):
+        wait(p, GAME)
+        room = read_room(p)
+        assert room['seat'] == i and room['capacity'] == capacity
+        assert room['bots'] == ([2] if capacity == 3 else [])
+        check_private(room)
+        if capacity == 4:
+            screenshot(p, DEVICES[i][0] + '-table')
+            check_board(p)
+            click(p, '[data-bmb-zoom="1.4"]')
+            wait(p, '.bmb-enlarged')
+            click(p, '[data-bmb-zoom="0"]')
+            p.locator('.bmb-enlarged').wait_for(state='detached')
+    room = read_room(host)
+    if capacity == 2:
+        # A private in-progress choice must not advance the shared version.
+        actor = humans[room['view']['turn']]
+        observer = humans[1 - room['view']['turn']]
+        before = read_room(observer)
+        click(actor, '[data-card]:enabled')
+        click(actor, '[data-kind=loan]')
+        assert actor.locator('[data-submit]').is_enabled()
+        assert read_room(observer) == before
+        click(actor, '[data-bb=back]')
+        assert actor.locator('[data-card][aria-pressed=true]').count() == 1
+        click(actor, '[data-card][aria-pressed=true]')
+        assert read_room(observer) == before
+    # Play through every human's first turn. Each tab must learn of its turn
+    # via normal room synchronization; no injected click or UI state.
+    for i in range(len(humans)):
+        current = humans[room['view']['turn']]
+        wait_version(current, room)
+        room = move(current, room, 'pass')
+    for p in humans:
+        wait_version(p, room)
+        assert read_room(p)['logs'] == room['logs']
+    print(f'{capacity} seats: lobby, start, first turns and public records OK', flush=True)
+
+
+def close_panel(page):
+    click(page, '#brass-ledger [data-bp=close]')
+    page.locator('#brass-ledger').wait_for(state='hidden')
+
+
+def move(page, previous, kind, capture=None):
+    wait(page, '.bb-game[data-active=true]')
+    if page.locator(GAME).get_attribute('data-phase') == 'act':
+        click(page, f'[data-kind="{kind}"]:enabled')
+    if capture:
+        screenshot(page, capture)
+        # Exercise direct board selection in addition to the list fallback.
+        target = {'build': '.bmb-legal[data-slot]', 'network': '.bmb-legal[data-edge] > g'}.get(kind)
+        if target and page.locator(target).count():
+            click(page, target)
+    # Complete any prompted location/industry/source choices, then discard.
+    # Each iteration re-resolves the current controls after DOM replacement.
+    for _ in range(12):
+        if page.locator('[data-submit]:enabled:visible').count():
+            break
+        if page.locator('[data-option]:enabled:visible').count():
+            click(page, '[data-option]:enabled:visible')
+        else:
+            click(page, '[data-card]:enabled:not([aria-pressed=true]):visible')
+    else:
+        raise AssertionError(f'No submit after choosing {kind}')
+    with page.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith('/play')) as sent:
+        click(page, '[data-submit]:enabled')
+    response = sent.value
+    assert response.ok, (kind, response.status, response.text())
+    packet = response.json()
+    room = packet['room']
+    if 'prefix' in packet:
+        assert packet['prefix']['length'] == len(previous['logs'])
+        room['logs'] = previous['logs'] + room['logs']
+    wait_version(page, room)
+    return room
+
+
+def choose(page, view, used):
+    """Favor as-yet untested actions; then sell and repeat economic actions."""
+    if view['phase'] == 'liquidate':
+        return 'liquidate'
+    buttons = page.locator('[data-kind]:enabled:visible')
+    kinds = buttons.evaluate_all('els => els.map(el => el.dataset.kind)')
+    if view['phase'] == 'sell':
+        return 'sell'
+    preferred = ['build', 'loan', 'network', 'scout', 'develop', 'sell', 'pass']
+    for kind in preferred:
+        if not used[kind] and kind in kinds:
+            return kind
+    if 'sell' in kinds:
+        return 'sell'
+    if 'loan' in kinds and view['players'][0]['money'] < 10:
+        return 'loan'
+    for kind in ('build', 'network', 'develop', 'scout', 'loan', 'pass'):
+        if kind in kinds:
+            return kind
+    raise AssertionError(f'No available action for this phase: {kinds}')
+
+
+def complete(page, url, capacity):
+    new_game(page, url, capacity, solo=True)
+    room = read_room(page)
+    assert room['bots'] == list(range(1, capacity))
+    check_private(room)
+    if capacity == 2:
+        size = page.viewport_size
+        for width, height in ((320, 568), (667, 375)):
+            page.set_viewport_size({'width': width, 'height': height})
+            check_board(page)
+            screenshot(page, f'small-{width}')
+        page.set_viewport_size(size)
+    for section in ('mat', 'market', 'scores', 'logs'):
+        click(page, f'[data-panel={section}]:visible')
+        wait(page, '#brass-ledger[open]')
+        screenshot(page, f'{capacity}-{section}')
+        if section == 'mat' and page.locator('[data-bp=gallery]').count():
+            click(page,'[data-bp=gallery]')
+            board=page.locator('[data-bp=zoom] img')
+            board.wait_for()
+            page.wait_for_function("document.querySelector('[data-bp=zoom] img').naturalWidth > 0")
+            assert board.evaluate('img=>img.naturalWidth')==1936
+            screenshot(page, f'{capacity}-gallery')
+            click(page, '[data-bp=zoom]')
+            wait(page, '.bp-magnified')
+            click(page, '[data-bp=mat]')
+            wait(page,'.bp-track')
+        close_panel(page)
+
+    used = Counter()
+    counts = Counter()
+    while room['status'] == 'playing':
+        view = room['view']
+        assert view['turn'] == 0 and sum(used.values()) < 100
+        if sum(used.values()) == 5:
+            page.reload()
+            wait_version(page, room)
+            assert read_room(page) == room, 'Mid-game resume changed player view or logs'
+        era = view['era']
+        if view['phase'] == 'act':
+            counts[era] += 1
+        kind = choose(page, view, used)
+        capture = f'{capacity}-{kind}' if not used[kind] else None
+        used[kind] += 1
+        updated = move(page, room, kind, capture)
+        assert updated['version'] == room['version'] + 1, 'Multiple commits from one submit'
+        assert updated['view']['serial'] > view['serial']
+        check_private(updated)
+        room = updated
+        if room['view']['era'] != era or room['status'] == 'finished':
+            wait(page, '#brass-ledger[open]')
+            assert '现在结算的预估' not in page.locator('#brass-ledger').inner_text()
+            screenshot(page, f'{capacity}-{era}-settlement')
+            assert len(room['view']['settlements']) == (1 if era == 'canal' else 2)
+            click(page, '#brass-ledger [data-bp=accept]')
+            page.locator('#brass-ledger').wait_for(state='hidden')
+            screenshot(page, f'{capacity}-{era}-after')
+            check_board(page)
+            print(f'{capacity} seats {era}: {counts[era]} regular actions', flush=True)
+    assert room['status'] == 'finished' and room['result']
+    rounds = 12 - capacity
+    assert counts == {'canal': 2 * rounds - 1, 'rail': 2 * rounds}, counts
+    assert used['network'] and used['build'], used
+    click(page, '[data-panel=logs]:visible')
+    wait(page, '#brass-ledger[open]')
+    entries = page.locator('.bp-record > div > span').all_text_contents()
+    assert entries == room['logs'][::-1], 'Visible log lost, duplicated or reordered an entry'
+    close_panel(page)
+    page.reload()
+    wait_version(page, room)
+    assert read_room(page) == room, 'Final score or logs changed after reload'
+    print(f'{capacity} seats finished via UI: {dict(used)}', flush=True)
+
+
+def run(browser, url, all_sizes):
+    errors = []
+    pages = []
+    try:
+        for device in DEVICES:
+            pages.append(register(browser, url, device, errors))
+        for capacity in (2, 3, 4):
+            waiting(pages, url, capacity)
+        for page in pages:
+            page.goto(url)
+        complete(pages[0], url, 4)
+        if all_sizes:
+            complete(pages[1], url, 2)
+            complete(pages[2], url, 3)
+        assert not errors, errors
+    except Exception:
+        for p, device in zip(pages, DEVICES):
+            p.screenshot(path=SCREENS / f'{device[0]}-failure.png')
+        if errors:
+            print('Browser errors:', errors, flush=True)
+        raise
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--all', action='store_true', help='play through each player count')
+    args = parser.parse_args()
+    SCREENS.mkdir(exist_ok=True, parents=True)
+    with local_server() as base, sync_playwright() as pw:
+        chromium = pw.chromium.launch(executable_path=shutil.which('chromium'))
+        try:
+            run(chromium, base, args.all)
+        finally:
+            chromium.close()
