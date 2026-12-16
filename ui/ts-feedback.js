@@ -54,6 +54,7 @@ function reportHTML(room,r,actionOnly=false){
   const entries=room.logs.slice(start.from,r.until).filter(line=>!/^结算《/.test(line))
   if(event&&!entries.length&&!changes.length)entries.push('事件已处理，当前没有数值变化。')
   const dice=/(政变结果|掷骰|掷出|调整阵营|政变 ·|战争 ·|掷出|峰会 ·|奥运会 ·)/
+  const effect=/^触发《|穿梭外交排除|台湾计作战场|成功摆脱《|未能摆脱《/
   const final=!event&&room.result&&r.number===room.view.receipts.at(-1)?.number
   return `<div class="ts-receipt${event?' ts-event-receipt':''}">
     <h2>${title}</h2>
@@ -61,7 +62,7 @@ function reportHTML(room,r,actionOnly=false){
     ${event&&room.view.retract?'<small>仅你可见，仍可收回手牌</small>':''}
     ${actionOnly?'':cardFace(cards[r.card])+eventChoices(event?r.choices:r.eventResult?.choices)}
     ${changes.length?`<div class="ts-result-stats">${changes.map(str=>`<b>${escape(str)}</b>`).join('')}</div>`:''}
-    <div class="ts-report-lines">${entries.map(line=>`<div class="${dice.test(line)?'ts-roll-line':''}">${linkCards(line,true)}</div>`).join('')}</div>
+    <div class="ts-report-lines">${entries.map(line=>`<div class="${effect.test(line)?'ts-effect-line':dice.test(line)?'ts-roll-line':''}">${linkCards(line,true)}</div>`).join('')}</div>
     ${final?`<h3>${room.result.winner==null?'平局':room.result.winner===room.seat?'你赢了':'对手获胜'} · ${escape(room.result.reason)}</h3>`:''}
     ${turn&&!final?'<p>回合结束，军事行动与太空尝试次数重置。双方补牌并选择下一回合的头条。</p>':''}
     </div>`
@@ -168,6 +169,7 @@ function positionPreview(tip,el){
   else if(beside&&(panel||height>vertical)){
     x=left>=edge?left:right
     y=box.top+(box.height-height)/2
+    if(el.closest('.ts-sidebar')&&el.hasAttribute('data-effect'))y=Math.max(panel.top,y)
   }else if(y<edge&&h-below>above)y=below
   tip.style.left=clamp(x,w-width)+'px'
   tip.style.top=clamp(y,h-height)+'px'
@@ -190,9 +192,10 @@ export function cardPreview(shell,dialog,render){
     tip?.remove()
     active=el
     tip=document.createElement('aside')
-    tip.className='ts-hover-card'
+    const effect=el.hasAttribute('data-effect')
+    tip.className='ts-hover-card'+(effect?' ts-effect-preview':'')
     tip.setAttribute('role','tooltip')
-    tip.innerHTML=render(id)
+    tip.innerHTML=render(id,effect)
     const layer=dialog.contains(el)?dialog:shell
     layer.append(tip)
     positionPreview(tip,el)

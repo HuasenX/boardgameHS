@@ -94,3 +94,26 @@
   .ts-hover-card {width:min(425px,92vw);padding:10px 13px}
   .ts-hover-card .ts-detailcard p {font-size:.9rem;line-height:1.4;margin-top:5px}
 }
+
+/* Ongoing effects use the original tag footprint and a text-only preview. */
+.ts-hover-card.ts-effect-preview {width:min(284px,92vw);padding:11px 13px;line-height:1.45}
+.ts-effect-info strong {color:var(--party);font-size:1rem}
+.ts-effect-info b {display:inline-block;margin-left:7px;color:#753400;font-size:.86rem}
+.ts-effect-preview .ts-effect-info p {font-size:.93rem;margin:5px 0 7px;line-height:1.5}
+.ts-effect-info small {display:block;border-top:1px solid #ddcbaa;padding-top:6px;color:#705126;font-size:.85rem;font-weight:600}
+.ts-effect-info small::before {content:"";display:inline-block;margin-right:6px;width:12px;height:12px;border:1.5px solid currentColor;border-radius:50%;background:linear-gradient(currentColor,currentColor) center 22%/1px 4px no-repeat,linear-gradient(currentColor,currentColor) 76% center/3px 1px no-repeat}
+.ts-tags button[data-effect] {padding:3px 7px;min-height:32px}
+.ts-wrap .ts-tags button[data-alert],.ts-dock-tools button[data-alert] {
+  color:#241909;background:#ffcf72;border-color:#ffe1a2;font-weight:700;
+  box-shadow:inset 0 0 0 1px #a86010
+}
+.ts-tags button[data-alert]::before {
+  content:"!";display:inline-grid;place-content:center;background:#783607;color:white;
+  border-radius:50%;width:16px;height:16px;margin-right:5px;font:bold 13px system-ui
+}
+.ts-report-lines .ts-effect-line,.ts-event-receipt .ts-report-lines .ts-effect-line {
+  background:#ffebba;border-left:3px solid #bb6813;color:#64340a;font-weight:650;padding:6px 9px
+}
+.ts-modal .ts-special > span {color:#665840}
+.ts-sidebar .ts-logs li.ts-effect-log {color:#ffdb91}
+.ts-modal .ts-logs li.ts-effect-log {color:#794409}

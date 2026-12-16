@@ -133,7 +133,7 @@ function intervention(s,e,h,choice) {
   }
   const ops = h.ops(e.p,choice)
   h.discard(e.p,choice)
-  if (s.flags[60]) h.vp(USSR,1)
+  if (s.flags[60]) h.vp(USSR,1,60)
   h.free(e.p,ops)
 }
 

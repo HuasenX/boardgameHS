@@ -116,7 +116,10 @@ export function event(s,e,h,choice) {
     case 90:
       h.defcon(Math.min(5,s.defcon+1))
       h.vp(USSR,2)
-      if (f[87]) h.free(USSR,h.ops(USSR,id),{modes:['influence','realign']})
+      if (f[87]) {
+        h.log('触发《改革者》 · 苏联获得额外行动点')
+        h.free(USSR,h.ops(USSR,id),{modes:['influence','realign']})
+      }
       break
     case 91: {
       if (choice === undefined) {
@@ -133,6 +136,7 @@ export function event(s,e,h,choice) {
     case 92: { // Terrorism. Do not trigger events or replace the discarded cards.
       const victim = 1-p
       const count = f[82] && victim===US ? 2 : 1
+      if (count===2) h.log('触发《伊朗人质危机》 · 美国最多随机弃 2 张牌')
       for (let i=0; i<count; i++) {
         const available = s.hands[victim].filter(n=>n!==6)
         if (!available.length) break

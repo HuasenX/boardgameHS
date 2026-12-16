@@ -16,8 +16,18 @@ FIXTURE = """
 import {create,play,view,logs} from '/games/twilight.mjs'
 let s=create({civilWar:true})
 s.hands=[[8,7,22,33,9,10,16,14],[18,20,28,25,35,19,23,26]]
-const seat=location.search==='?us'?1:0
+const seat=['?us','?norad'].includes(location.search)?1:0
 const act=(seat,value,count)=>{s=play(s,seat,{serial:s.serial,value,count})}
+if(location.search==='?norad'){
+  s.hands=[[8,46,22,33,9,10,16,14],[106,20,28,25,35,19,23,26]]
+  act(0,'poland',6)
+  act(1,'canada',2)
+  act(1,'westgermany',5)
+  act(0,8)
+  act(1,106)
+  act(0,'event:46')
+  act(0,2)
+}
 if(location.search==='?salt'){
   s.hands=[[8,43,22,33,9,10,16,14],[106,20,28,25,35,19,23,26]]
   s.discard=[7,5,30,32,13,17,24,103,58,61,44]
@@ -268,6 +278,12 @@ def preview_cards(browser,name,w,h,touch):
             return el.scrollHeight<=el.clientHeight+1 && r.left>=0 && r.top>=0 &&
                 r.right<=innerWidth && r.bottom<=innerHeight && getComputedStyle(el).pointerEvents==='none'
         }"""),(name,title)
+        if item.get_attribute('data-effect') is not None:
+            assert '泥潭' in tip.inner_text() and not tip.locator('.ts-picture').count()
+            assert tip.bounding_box()['width']<=285 and tip.bounding_box()['height']<200
+            if item.get_attribute('data-alert') is not None:
+                assert '可加 1 点' in tip.inner_text()
+                page.screenshot(path=OUT/f'{name}-effect.png')
         if title=='五年计划':
             assert tip.bounding_box()['y']+tip.bounding_box()['height']<=page.locator('.ts-prompt').bounding_box()['y']
             page.screenshot(path=OUT/f'{name}-preview.png')
@@ -285,7 +301,8 @@ def preview_cards(browser,name,w,h,touch):
         assert not tip.count()
     page.locator('[data-info=piles]:visible').first.click()
     inspect('dialog .ts-tags [data-card="7"]','社会主义政府')
-    inspect('dialog .ts-tags [data-card="106"]','可跨回合反复触发')
+    inspect('dialog .ts-tags [data-card="106"]:not([data-effect])','可跨回合反复触发')
+    inspect('dialog [data-effect][data-card="106"]','泥潭')
     page.locator('dialog .ts-dismiss').click()
     page.locator('[data-info=logs]:visible').first.click()
     inspect('dialog [data-read-card="8"]','菲德尔')
@@ -294,6 +311,22 @@ def preview_cards(browser,name,w,h,touch):
     (item.tap if touch else item.click)()
     assert '社会主义政府' in page.locator('dialog .ts-detailcard').inner_text()
     assert page.locator('dialog [data-commit]').count()==1
+    page.goto('https://board.test/?norad#room/TEST01')
+    for _ in range(2):page.locator('[data-ack]').click()
+    page.locator('.ts-turn-info:has-text("北美防空司令部")').wait_for()
+    if touch:
+        page.locator('.ts-compact-tool[data-alert]').tap()
+        assert page.locator('dialog.ts-modal').evaluate('el=>el.scrollTop===0')
+        assert page.locator('dialog [data-alert]').bounding_box()['y']<h-40
+    scope='dialog' if touch else '.ts-intelligence'
+    selector=scope+' [data-effect][data-alert][data-card="106"]'
+    inspect(selector,'可加 1 点')
+    page.locator(selector).click()
+    assert page.locator('dialog .ts-detailcard .ts-picture').count()
+    page.locator('dialog .ts-dismiss').click()
+    page.locator('.ts-commands button:has-text("放弃")').click()
+    page.locator('.ts-effect-line:has-text("放弃加点")').wait_for()
+    assert not page.locator('[data-alert][data-card="106"]').count()
     context.close()
     print(name,'card previews OK',flush=True)
 

@@ -2,6 +2,7 @@ import {mapBoard,wireMap,detailsCountry,navigatorMap,legend} from './ts-map.js'
 import {tracks,scoresHTML} from './ts-tracks.js'
 import {linkCards,feedback,cardPreview} from './ts-feedback.js'
 import {countries,score} from '../games/ts-map.mjs'
+import {effectInfo} from './ts-effects.js'
 import {cards} from '../games/ts-cards.mjs'
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
@@ -42,20 +43,22 @@ function activeCards(v) {
   return active
 }
 
-function effectLabel(id,f) {
-  if (id===31) {
-    const counts=f.purgeBySeat??sides.map((_,p)=>p===f[31]?f.purgeCount||1:0)
-    return counts.map((n,p)=>n?sides[p]+' −'+n:'').filter(Boolean).join('，')
-  }
-  if (id===40) return sides[f[id]]+'政变即负'
-  if (id===49) return sides[f[id]]+'须用行动点'
-  if (id===69) return sides[f[id]]+'政变 +1'
-  if (id===94) return regions[f[id]]
-  if (id===86 && !f[86]) return '禁止触发石油输出国组织'
-  return ''
+function effectPreview(id,v){
+  const [summary,duration]=effectInfo(id,v.flags)
+  const hint=v.effectHints?.[id]
+  return `<div class="ts-effect-info ts-f${cards[id].side}">
+    <strong>${esc(cards[id].name)}</strong>${hint?`<b>${esc(hint)}</b>`:''}
+    <p>${esc(summary)}</p><small>${esc(duration)}</small></div>`
 }
-function listCards(ids,flags) {
-  return `<div class="ts-tags">${ids.length ? ids.map(id=>tag(esc([cards[id].name,flags&&effectLabel(id,flags)].filter(Boolean).join(' · ')),`data-card="${id}"`,`ts-f${cards[id].side}`)).join(''):'无'}</div>`
+function listCards(ids,view) {
+  const buttons=ids.map(id=>{
+    const info=view&&effectInfo(id,view.flags)
+    const hint=view?.effectHints?.[id]
+    const label=[cards[id].name,hint||info?.[2]].filter(Boolean).join(' · ')
+    const attrs=`data-card="${id}"`+(info?` data-effect aria-description="${esc(info[0]+' '+info[1])}"`:'')+(hint?' data-alert':'')
+    return tag(esc(label),attrs,'ts-f'+cards[id].side)
+  })
+  return `<div class="ts-tags">${buttons.join('')||'无'}</div>`
 }
 function hand(room, usable) {
   const v = room.view
@@ -117,15 +120,20 @@ function promptBox(room, usable, targets, options) {
   </section>`
 }
 function intelligence(v) {
-  const flags=activeCards(v)
-  return [
-    [v.enemyHand,v.enemySnapshot?'事件时的对手手牌':'对手手牌'],[v.peek,'查看牌面'],[v.headlines?.filter(Boolean),'头条'],[flags,'生效中']
-  ].map(([arr,label])=>arr?.length ? `<div class="ts-special"><span>${label}</span>${listCards(arr,arr===flags?v.flags:null)}</div>`:'').join('')
+  const priority=id=>v.effectHints?.[id]?([73,106].includes(id)?2:1):0
+  const flags=activeCards(v).sort((a,b)=>priority(b)-priority(a))
+  const groups=[
+    [v.enemyHand,v.enemySnapshot?'事件时的对手手牌':'对手手牌'],[v.peek,'查看牌面'],[v.headlines?.filter(Boolean),'头条']
+  ]
+  const active=[flags,'生效中',v]
+  if(priority(flags[0]))groups.unshift(active)
+  else groups.push(active)
+  return groups.map(([arr,label,effects])=>arr?.length ? `<div class="ts-special"><span>${label}</span>${listCards(arr,effects)}</div>`:'').join('')
 }
 
 function history(room,full=false) {
   const logs = [...room.logs].reverse()
-  return `<ol class="ts-logs">${(full?logs:logs.slice(0,14)).map((line,i)=>`<li><small>${logs.length-i}</small><span>${linkCards(line)}</span></li>`).join('') || '<li>对局开始</li>'}</ol>`
+  return `<ol class="ts-logs">${(full?logs:logs.slice(0,14)).map((line,i)=>`<li${line.startsWith('触发《')?' class="ts-effect-log"':''}><small>${logs.length-i}</small><span>${linkCards(line)}</span></li>`).join('') || '<li>对局开始</li>'}</ol>`
 }
 function sidebar(room,targets) {
   return `<aside class="ts-sidebar">
@@ -193,7 +201,10 @@ function detailsCard(id,v,tooltip=false) {
 }
 
 function piles(v) {
+  const info=intelligence(v)
+  const urgent=Object.keys(v.effectHints||{}).length>0
   return `<h2>牌库与进度</h2>
+    ${urgent?info:''}
     <p>抽牌堆 ${v.deckCount} 张　${v.china==null?'中国内战 · 苏联已投入 '+v.chinaPoints+' / 3 点':'中国牌归'+sides[v.china]+'，'+(v.chinaUp?'正面':'背面')+'朝上'}。</p>
     <table class="ts-progress"><thead><tr><th>阵营</th><th>手牌</th><th>军事行动</th><th>太空竞赛</th></tr></thead>
     <tbody>${sides.map((n,i)=>`<tr><th>${n}</th><td>${v.handSizes[i]}</td><td>${v.mil[i]} / 5</td><td>${v.space[i]} / 8</td></tr>`).join('')}</tbody></table>
@@ -209,7 +220,7 @@ function piles(v) {
         `<tr><td>${i+1}</td><td>${[2,2,2,2,3,3,3,4][i]}+</td><td>1–${[3,4,3,4,3,4,3,2][i]}</td><td>${gain}</td></tr>`).join('')}</tbody></table>
       <p>先到第 8 格还能选择额外行动轮。先到者得到的特殊能力在对手追上时失效。</p>
     </details>
-    ${intelligence(v) || '<p>暂无生效事件</p>'}
+    ${urgent?'':info||'<p>暂无生效事件</p>'}
     <h3>弃牌堆 · ${v.discard.length}</h3>${listCards([...v.discard].reverse())}
     <h3>已移出 · ${v.removed.length}</h3>${listCards([...v.removed].reverse())}
     <details><summary>全部卡牌</summary>${listCards(Object.keys(cards).filter(k=>v.optional!==false||+k<=103))}</details>`
@@ -253,6 +264,8 @@ export function renderTable(root,room,send) {
   local.hideHover?.()
   local.clearPanel?.()
   local.dialog?.close()
+  if(room.status!=='playing'&&room.view.effectHints)
+    room={...room,view:{...room.view,effectHints:{}}}
   const v = room.view
   const options = room.status==='playing' ? v.options : []
   const usable = new Set(options.filter(o=>o.card).map(o=>Number(o.card)))
@@ -271,6 +284,12 @@ export function renderTable(root,room,send) {
   root.replaceChildren(next)
   const dialog = next.querySelector('dialog')
   local.dialog = dialog
+  const notice=next.querySelector('.ts-intelligence [data-alert]')
+  if(notice){
+    const compact=next.querySelector('.ts-compact-tool[data-info=piles]')
+    compact.setAttribute('data-alert','')
+    compact.setAttribute('aria-label','牌局 · '+notice.textContent)
+  }
   next.addEventListener('error', e => {
     if (e.target.tagName==='IMG') e.target.remove()
   },true)
@@ -304,7 +323,7 @@ export function renderTable(root,room,send) {
     button.onclick=()=>setOpen(!local[key])
   }
   fan.onscroll = () => { if (!fan.hidden) local.scroll=fan.scrollLeft }
-  const hideHover=cardPreview(next,dialog,id=>detailsCard(id,v,true))
+  const hideHover=cardPreview(next,dialog,(id,effect)=>effect?effectPreview(id,v):detailsCard(id,v,true))
   local.hideHover=hideHover
   // Card menus are non-modal, so another card can be picked in one click.
   // Dice rolls and settlement confirmations stay in modal dialogs.

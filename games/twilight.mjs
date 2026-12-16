@@ -102,10 +102,10 @@ function helpers(s,job){
       s.result={winner,reason}
       h.log(reason+' · '+(winner===null?'平局':names[winner]+'获胜'))
     },
-    vp(p,n){
+    vp(p,n,source){
       if(!n||s.result)return
       s.vp+=sign(p)*n
-      h.log(names[p]+(n>0?' +':' ')+n+' VP，当前 '+s.vp)
+      h.log((source?'触发'+title(source)+' · ':'')+names[p]+(n>0?' +':' ')+n+' VP，当前 '+s.vp)
       if(Math.abs(s.vp)>=20)h.win(Number(s.vp>0),'率先达到 20 VP')
     },
     defcon(v){
@@ -166,7 +166,7 @@ function helpers(s,job){
       h.log(C[id].name+'政变结果 · 苏联 '+before[0]+' → '+s.inf[id][0]+'，美国 '+before[1]+' → '+s.inf[id][1])
       if(!opts.noMil)h.mil(p,power)
       if(nuclear(s,p,id,opts))h.defcon(s.defcon-1)
-      if(p===1&&f[109])h.vp(0,1)
+      if(p===1&&f[109])h.vp(0,1,109)
       return removed
     },
     score(region,exclude,final=false){
@@ -340,7 +340,7 @@ function useCard(s,p,choice,h,borrowed=false){
   const [mode,key]=choice.split(':'),id=Number(key)
   if(!borrowed&&p===1&&s.flags[50]){
     delete s.flags[50]
-    if(!(id===32&&mode==='event'))h.vp(0,3)
+    if(!(id===32&&mode==='event'))h.vp(0,3,50)
     if(s.result)return
   }
   if(mode==='pass')return
@@ -386,7 +386,7 @@ function useCard(s,p,choice,h,borrowed=false){
   s.queue.unshift(...jobs)
 }
 function flower(s,p,id,h){
-  if(s.flags[59]&&p===1&&[11,13,24,36,102].includes(id)&&playable(s,p,id))h.vp(0,2)
+  if(s.flags[59]&&p===1&&[11,13,24,36,102].includes(id)&&playable(s,p,id))h.vp(0,2,59)
 }
 function completedEvent(s,e){
   const r=s.resolving
@@ -435,7 +435,11 @@ function resolveEvent(s,e,h,choice){
     ok=handler(s,e,h,choice)
   }
   if(s.wait)return
-  if(ok===false)h.log('事件未生效')
+  if(ok===false){
+    const blocker=({7:83,13:65,55:96,56:110,59:97,61:86})[id]
+    const blocked=blocker===86?s.flags.oil:s.flags[blocker]
+    h.log(blocked?'触发'+title(blocker)+' · '+title(id)+'事件未生效':'事件未生效')
+  }
   if(!e.keep){
     // A starred ongoing event permanently cancelled by a prior card is
     // still removed (workbook Rules, row 88). Missing prerequisites differ.
@@ -565,7 +569,7 @@ function runJob(s,e,h,x,p){
       if(s.ar>normal(s)&&!options.some(o=>o.value==='pass')&&!s.hands[e.p].some(id=>cards[id].scoring))options.push(opt('pass','放弃额外行动轮'))
       if(!options.length){
         h.log('无可打出的牌，跳过')
-        if(e.p===1&&s.flags[50]){delete s.flags[50];h.vp(0,3)}
+        if(e.p===1&&s.flags[50]){delete s.flags[50];h.vp(0,3,50)}
         return
       }
       const trap=s.flags[e.p?42:44]
@@ -575,6 +579,7 @@ function runJob(s,e,h,x,p){
     case 'norad':{
       if(!s.norad||!s.flags[106]||control(s,'canada')!==1)return
       if(x===undefined)return h.ask(1,'北美防空司令部 · 可在已有美国影响力的国家加 1 点',[...ids.filter(k=>s.inf[k][1]).map(k=>country(k)),opt('stop','放弃')])
+      h.log('触发'+title(106)+' · '+(x==='stop'?'美国放弃加点':'美国选择'+C[x].name))
       if(x!=='stop')h.add(1,x,1)
       return
     }
@@ -639,6 +644,51 @@ function optionsFor(s,p){
   }
   return choices
 }
+// Recompute notices from the same decision and legal targets as the view.
+// Never inspect the other player's draft, hidden hand or unrevealed headline.
+function effectHints(s,p,e,options){
+  const hints={},f=s.flags
+  if(!s.wait||!e||s.result)return hints
+  // These jobs only pause once the complete trigger has succeeded.
+  if(e.type==='norad')hints[106]=p===1?'可加 1 点':'美国选择中'
+  if(e.type==='event'&&f[73]&&['as','me'].includes(cards[e.id]?.scoring))
+    hints[73]=p===1?'请选择战场国':'美国选择中'
+  if(f[40]===p&&options.some(o=>String(o.value).startsWith('cancel:')))hints[40]='可解除'
+  if(s.wait.seat!==p)return hints
+  if(e.type==='action'){
+    const trap=p?42:44
+    if(f[trap]){
+      if(options.some(o=>String(o.value).startsWith('trap:')))hints[trap]='可弃牌脱困'
+      else if(options.some(o=>String(o.value).startsWith('score:')))hints[trap]='须计分'
+    }
+    if(f[49]===p&&options.some(o=>o.value==='ops:49'))hints[49]='须用行动点'
+    if(p===1&&f[50])hints[50]='本轮判定'
+    if(p===1&&f[86]&&s.ar===8)hints[86]='额外行动轮'
+  }
+  if(e.type==='event'&&e.id===32&&f[60])hints[60]='苏联将得 1 VP'
+  if(e.type!=='ops')return hints
+  const r=s.resolving
+  if(r?.actor===p&&r.card===e.id&&['ops','before','after'].includes(r.mode)){
+    const delta=e.power-cards[e.id].ops
+    if(delta>0&&f[p?25:51])hints[p?25:51]='行动点 +1'
+    if(delta<0&&f[31]!=null)hints[31]='行动点 −'+Math.abs(delta)
+  }
+  if(e.id===90&&f[87])hints[87]='额外行动点'
+  const countries=options.filter(o=>o.country&&C[o.country])
+  if(f[9]&&p===0&&e.sea&&countries.some(o=>C[o.country].sea))
+    hints[9]='东南亚可 +1'
+  if(e.mode==='realign'&&f[93])hints[93]='美国掷骰 −1'
+  if(e.mode==='influence'&&p===0&&f[94])hints[94]='区域受限'
+  if(e.mode==='coup'){
+    if(f[40]===p){hints[40]='政变即负';return hints}
+    if(f[43])hints[43]='掷骰 −1'
+    if(f[69]!=null&&countries.some(o=>['ca','sa'].includes(C[o.country].region)))
+      hints[69]=f[69]===p?'拉美 +1':'拉美 −1'
+    if(p===1&&f[41]&&!e.opts?.noMil&&countries.some(o=>C[o.country].bg))hints[41]='不降核危机等级'
+    if(p===1&&f[109])hints[109]='苏联将得 1 VP'
+  }
+  return hints
+}
 export function view(s,p){
   if(!players.includes(p))throw Error('座位无效')
   if(s.draft&&s.draft.p!==p)return view({...committed(s),serial:s.draft.base.serial},p)
@@ -671,6 +721,7 @@ export function view(s,p){
     roundLimits:players.map(seat=>roundLimit(s,seat)),
     optional:s.optional,serial:s.serial,turn:s.turn,ar:s.ar,phase:s.phase,active:s.active,inf:s.inf,vp:s.vp,
     defcon:s.defcon,space:s.space,spaceAttempts:s.spaceAttempts,mil:s.mil,china:s.china,chinaUp:s.chinaUp,
+    effectHints:effectHints(s,p,e,options),
     flags:s.flags,discard:s.discard,removed:s.removed,deckCount:s.deck.length,
     hand:s.hands[p],handOps,handSizes,enemyHand,enemySnapshot:!!shown&&!live,peek:s.peek[p],
     headlines,selectingHeadline:choosing,current:e?.id??null,mode:e?.mode??null,options,
