@@ -272,3 +272,4 @@ body.playing:has(.bb-expanded) .tableBar strong{display:none}
 .bb-delta{display:flex;flex-wrap:wrap;gap:5px 12px;margin:.4em 0}
 .bb-delta span{display:inline-flex;align-items:center;gap:.3em}
 .bb-delta b{color:var(--gold)}
+.bb-last .bb-latest em{flex:none;white-space:nowrap}

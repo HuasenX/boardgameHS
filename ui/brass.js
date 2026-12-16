@@ -1,7 +1,9 @@
+import {updateFeed,replayFeed} from './action-feed.js'
+import {describeBrass} from './brass-feedback.js'
 import {illustrations} from './brass-art.js'
 import {legal,cardName,price,preview} from '../games/brass.mjs'
 import {types,tiles,cities,names,edges,income} from '../games/brass-data.mjs'
-import {renderBoard,colors,icon} from './brass-board.js'
+import {renderBoard,colors,icon,locateAction} from './brass-board.js'
 import {openPanel,checkSettlement} from './brass-panels.js'
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -73,15 +75,15 @@ function nextTiles(v,me){
   }).join('')
 }
 function journal(room,previous){
-  // Keep the latest substantive action visible even when bookkeeping and
-  // the next round have already been processed in the same server response.
-  const rows=room.logs.map((text,index)=>({text,index})).filter(({text})=>/^\d+ 号 · /.test(text)&&!text.includes(' · 弃牌 '))
-  const recent=rows.filter(r=>r.index>=previous)
-  const latest=rows.slice(-10).reverse()
-  const focus=recent.find(r=>r.text.startsWith((room.seat+1)+' 号 · '))||latest[0]
-  const message=focus?.text||room.logs.at(-1)||'尚无行动'
-  return `<div class="bb-records"><span class="bb-latest">${glyph('logs')}<b>${esc(message)}</b>${recent.length>1?'<em>'+recent.length+' 条更新</em>':''}</span>
-    ${latest.filter(r=>r!==focus).map(({text})=>'<span>'+esc(text)+'</span>').join('')}</div>`
+  const all=room.view.receipts||[]
+  const history=all.slice(-10).reverse().map(r=>{
+    const name=r.actor===room.seat?'我':room.players[r.actor]
+    return name+' · '+describeBrass(r,room).title
+  })
+  const count=all.filter(r=>r.from>=previous).length
+  const first=history.shift()||room.logs.at(-1)||'尚无行动'
+  return `<div class="bb-records"><span class="bb-latest">${glyph('logs')}<b>${esc(first)}</b><em>${count>1?count+' 条 · ':''}${all.length?'回放':'日志'}</em></span>
+    ${history.map(text=>'<span>'+esc(text)+'</span>').join('')}</div>`
 }
 function sourceText(v,s){
   const what={coal:'煤',iron:'铁',beer:'啤酒'}[s.type]
@@ -171,9 +173,15 @@ export function renderTable(root,room,send){
   q('.bb-top').innerHTML=top(v)
   q('.bb-roster').innerHTML=roster(room,v)
   q('.bb-stock').innerHTML=nextTiles(v,me)
-  q('.bb-last').innerHTML=journal(room,previous)
+  const last=q('.bb-last')
+  if(v.receipts?.length){
+    delete last.dataset.panel
+    last.dataset.bb='replay'
+    last.setAttribute('aria-label','回放全部行动')
+  }
+  last.innerHTML=journal(room,previous)
   q('.bb-last').classList.toggle('bb-fresh',room.logs.length>previous)
-  q('.bb-last').title=q('.bb-latest b').textContent+' · 点击查看日志'
+  q('.bb-last').title=q('.bb-latest b').textContent+' · 点击回放'
   q('[data-bb="menu"]').setAttribute('aria-expanded',el.classList.contains('bb-expanded'))
   let selections=[],step,plan,validCards,required,possible
   function remember(change){
@@ -192,7 +200,7 @@ export function renderTable(root,room,send){
     remember({path:[...draft.path,{step,value}]})
   }
   function onMap(kind,id){
-    if(sending)return
+    if(sending||q('.bmb-locating'))return
     if(!draft.kind&&kind==='slot'){
       remember({kind:'build',path:[{step:steps('build',v,me)[0],value:id}]})
     }else if(step?.board===kind)select(selections.findIndex(([k])=>k===id))
@@ -314,10 +322,18 @@ export function renderTable(root,room,send){
     desk.scrollTop=active&&draft.kind?Math.max(0,play.offsetTop-desk.offsetTop):0
     play.scrollTop=0
   }
+  function locate(item,back){
+    const map=q('.bb-map')
+    if(!locateAction(map,item,back))return false
+    const blocked=[q('.bb-top'),q('.bb-desk'),document.querySelector('#top')].filter(Boolean)
+    blocked.forEach(node=>node.inert=true)
+    return ()=>blocked.forEach(node=>node.inert=false)
+  }
   el.onclick=e=>{
     const b=e.target.closest('button')
     if(!b||b.disabled)return
     const d=b.dataset
+    if(d.bb==='replay')return replayFeed(room,describeBrass,locate)
     if(d.panel)return openPanel(room,d.panel,d.seat===undefined?me:Number(d.seat))
     if(d.bb==='menu'){
       b.setAttribute('aria-expanded',el.classList.toggle('bb-expanded'))
@@ -333,5 +349,5 @@ export function renderTable(root,room,send){
     else if(d.bb==='reset'){undo=[];draft=fresh(v);redraw()}
   }
   redraw()
-  checkSettlement(room)
+  updateFeed({room,describe:describeBrass,locate,onReady:()=>checkSettlement(room)})
 }

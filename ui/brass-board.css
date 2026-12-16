@@ -46,3 +46,21 @@
   .bmb-atlas .bmb-paper{height:calc(100% - 32px)}
   .bmb-atlas .bmb-tools{height:32px}
 }
+
+/* Review is a temporary lens. All interactive elements under the outlines
+   retain their normal hit regions, including highlighted legal targets. */
+.bmb-atlas .bmb-legend,.bmb-atlas .bmb-tools [data-bmb-back]{display:none}
+.bmb-atlas.bmb-locating{--bar:40px}
+.bmb-locating .bmb-paper{height:calc(100% - var(--bar))}
+.bmb-locating .bmb-tools{left:0;right:0;bottom:0;align-items:center;background:#193c39;border:none;border-top:1px solid #b89f74;border-radius:0;height:var(--bar);box-shadow:none}
+.bmb-locating .bmb-tools button{height:100%;flex:0 0 var(--bar)}
+.bmb-locating .bmb-tools [data-bmb-zone],.bmb-locating .bmb-key,.bmb-locating .bmb-heading{display:none}
+.bmb-locating .bmb-tools [data-bmb-back]{display:grid;order:1;flex-basis:56px;background:#fed797;color:#2e322a;font:700 14px system-ui}
+.bmb-locating .bmb-tools [data-bmb-back]:is(:hover,:focus-visible){background:#ffeabe;color:#252c22}
+.bmb-locating .bmb-legend{display:flex;align-items:center;gap:clamp(7px,2cqw,18px);flex:1;padding-left:clamp(6px,2cqw,16px);font:600 clamp(12px,3.3cqw,14px) system-ui;color:#ffeed0;white-space:nowrap}
+.bmb-locating .bmb-legend span::before{content:'';display:inline-block;width:.8em;height:.8em;margin-right:.3em;vertical-align:-.03em;border:2px solid #ff7741;border-radius:3px}
+.bmb-locating .bmb-legend .bmb-resource::before{border-color:#58deff;border-style:dashed}
+.bmb-ring{fill:none;stroke:#ff6729;stroke-width:clamp(2.6px,.52cqw,5px);vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 1.2px #4d1702);pointer-events:none}
+[data-bmb-mark=resource] .bmb-ring{stroke:#19d2ff;stroke-dasharray:7 3;filter:drop-shadow(0 0 1.5px #062f47)}
+@container (max-height:295px){.bmb-atlas.bmb-locating{--bar:32px}}
+@container (max-width:364px){.bmb-locating .bmb-tools [data-bmb-zoom="0"]{display:none}}

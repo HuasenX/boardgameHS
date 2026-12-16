@@ -84,7 +84,8 @@ function scores(r,receipt){
     v.players.map((p,i)=>'<div class="bp-row">'+label(r,i)+'<span>收入 £'+income(p.pos)+'</span><span>现金 £'+p.money+'</span></div>').join('')
 }
 function logBook(r){
-  return '<div class="bp-record">'+r.logs.map((msg,i)=>'<div><small>'+(i+1)+'</small><span>'+esc(msg)+'</span></div>').reverse().join('')+'</div>'
+  const replay=r.view.receipts?.length?btn('history','回放全部行动 · '+r.view.receipts.length+' 条'):''
+  return '<div class="bp-switch">'+replay+'</div><div class="bp-record">'+r.logs.map((msg,i)=>'<div><small>'+(i+1)+'</small><span>'+esc(msg)+'</span></div>').reverse().join('')+'</div>'
 }
 let active,seen=new Set()
 function close(){
@@ -103,6 +104,10 @@ function show(room,kind,seat,headline=''){
   dlg.onclick=e=>{
     const k=e.target.closest('[data-bp]')?.dataset.bp
     if(k==='close'||k==='accept')close()
+    else if(k==='history'){
+      close()
+      document.querySelector('.bb-last[data-bb=replay]')?.click()
+    }
     else if(k==='gallery'||k==='mat')show(active.room,k,seat)
     else if(k==='zoom')e.target.closest('button').classList.toggle('bp-magnified')
     else if(k?.startsWith('p'))show(room,'mat',Number(k.slice(1)))

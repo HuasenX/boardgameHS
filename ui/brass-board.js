@@ -208,11 +208,68 @@ function position(v,{slots=[],edges:routes=[],merchants=[],room}){
     Object.keys(cities).map(id=>drawCity(id,v,valid,room)).join('')
 }
 
+// A receipt points at map positions, not necessarily the current occupants.
+// Include the whole name ribbon of every town, and all three ends of the
+// southern farm route. A removed canal still has its original geometry.
+function locateTargets(layer,receipt){
+  if(!receipt)return
+  const towns=new Set(),marks=new Map(),routes=[]
+  const sources=new Set(Array.isArray(receipt.resources)?receipt.resources.map(r=>r?.[0]):[])
+  for(const el of layer.querySelectorAll('[data-slot],[data-merchant]')){
+    const {slot,merchant}=el.dataset
+    const action=slot!==undefined?slot===receipt.slot:Number(merchant)===receipt.merchant
+    if(!action&&!(slot&&sources.has(slot)))continue
+    towns.add(el.closest('[data-bmb-city]').dataset.bmbCity)
+    marks.set(el,action?'site':'resource')
+  }
+  for(const n of new Set(Array.isArray(receipt.edges)?receipt.edges:[])){
+    if(!Number.isInteger(n)||!edges[n])continue
+    const e=edges[n]
+    for(const id of [e.a,e.b,e.c])if(id)towns.add(id)
+    routes.push({n,...linkShape(e)})
+  }
+  if(!towns.size)return
+  let left=width,right=0,top=height,bottom=0
+  for(const id of towns){
+    const [x,y]=xy[id]
+    const half=Number(layer.querySelector(`[data-bmb-city="${id}"] rect`).getAttribute('width'))/2
+    left=Math.min(left,x-half-24)
+    right=Math.max(right,x+half+24)
+    top=Math.min(top,y-71)
+    bottom=Math.max(bottom,y+71)
+  }
+  return {marks,routes,left,right,top,bottom}
+}
+
+function highlight(layer,{marks,routes}){
+  for(const [el,kind] of marks){
+    el.dataset.bmbMark=kind
+    const outline=el.querySelector('.bmb-focus').cloneNode()
+    outline.setAttribute('class','bmb-ring')
+    outline.setAttribute('pointer-events','none')
+    el.append(outline)
+  }
+  const paths=routes.map(({n,d,mx,my})=>{
+    const present=layer.querySelector(`[data-edge="${n}"]`)
+    // The halo goes under the live link and its seat marker. A dashed line
+    // only appears where an earlier era's route no longer exists.
+    return `<g data-bmb-route="${n}" fill="none" stroke-linejoin="round" pointer-events="none">
+      <path d="${d}" stroke="#622407" stroke-width="${present?48:22}"/>
+      <path d="${d}" stroke="#ff7037" stroke-width="${present?41:16}"/>
+      ${present?'':`<path d="${d}" stroke="#fff6e2" stroke-width="6" stroke-dasharray="12 9"/>`}
+      <circle cx="${mx}" cy="${my}" r="29" class="bmb-ring"/>
+    </g>`
+  })
+  if(paths.length)layer.insertAdjacentHTML('afterbegin',paths.join(''))
+}
+
 const clamp=(n,a,b)=>Math.min(Math.max(n,a),b)
 const areas={'西北':[360,240],'东北':[1240,240],'中部':[800,550],'西南':[360,800],'东南':[1240,800]}
 const heading=`<div class="bmb-heading"><b>工业革命 · 伯明翰</b><b class="bmb-years"></b></div>
   <div class="bmb-key">${Object.entries(names).map(([key,name])=>`<span>${icon(key)}${name}</span>`).join('')}</div>`
 const controls=`<div class="bmb-tools">
+  <div class="bmb-legend" role="status"></div>
+  <button type="button" data-bmb-back>返回</button>
   ${Object.keys(areas).map(k=>`<button type="button" data-bmb-zone="${k}" aria-label="查看${k}区域">${k}</button>`).join('')}
   <button type="button" data-bmb-zoom="1.4" aria-label="放大地图">＋</button>
   <button type="button" data-bmb-zoom="0" aria-label="恢复全图" title="全图">
@@ -260,7 +317,10 @@ function mount(root,id,previous){
   function describe(target){
     if(!target||!target.isConnected){tip.hidden=true;return}
     const r=target.getBoundingClientRect(),{w,h,left,top}=measure()
-    tip.textContent=target.getAttribute('aria-label')
+    const label=target.getAttribute('aria-label')
+    const change=review?.receipt.resources?.find?.(row=>row?.[0]===target.dataset.slot)
+    const history=change?'本次资源 '+change[1]+' → '+change[2]+'\n':''
+    tip.textContent=review?history+'当前 · '+label.replace(' · 可选择',''):label
     tip.hidden=false
     const x=r.x-left+r.width/2-tip.offsetWidth/2,y=r.y-top-tip.offsetHeight-8
     tip.style.left=clamp(x,5,w-tip.offsetWidth-5)+'px'
@@ -273,7 +333,8 @@ function mount(root,id,previous){
   function choose(target){
     if(!target?.classList.contains('bmb-legal'))return describe(target)
     const k=target.dataset.bmb,n=target.dataset[k]
-    tip.hidden=true
+    if(review)describe(target)
+    else tip.hidden=true
     current.select(k,k==='slot'?n:Number(n))
   }
   let moved=false,start,tooltipTimer
@@ -341,17 +402,68 @@ function mount(root,id,previous){
     const {w,h,fit}=measure()
     show(...areas[button.dataset.bmbZone],Math.min(w/840,h/630)/fit)
   }
-  const observer=new ResizeObserver(()=>change(1))
+  const legend=atlas.querySelector('.bmb-legend')
+  let review
+  function fitReview(){
+    const {left,right,top,bottom}=review.targets
+    const {w,h,fit}=measure()
+    show((left+right)/2,(top+bottom)/2,Math.min(w/(right-left),h/(bottom-top),1.55)/fit)
+  }
+  function resetReview(back=false){
+    if(!review)return
+    const {before,onBack}=review
+    review=null
+    atlas.classList.remove('bmb-locating')
+    for(const el of layer.querySelectorAll('[data-bmb-mark]')){
+      delete el.dataset.bmbMark
+      el.querySelector('.bmb-ring').remove()
+    }
+    layer.querySelectorAll('[data-bmb-route]').forEach(el=>el.remove())
+    legend.replaceChildren()
+    show(before.x,before.y,before.ratio)
+    if(back)onBack?.()
+  }
+  function locate(receipt,onBack){
+    const targets=locateTargets(layer,receipt)
+    resetReview()
+    if(!targets)return false
+    clearTimeout(tooltipTimer)
+    review={before:{...cam},targets,onBack,receipt}
+    const kinds=new Set(targets.marks.values())
+    const era=receipt.era==='canal'?'运河':receipt.era==='rail'?'铁路':''
+    legend.innerHTML=`<b>${era}回看</b>`+
+      (targets.routes.length||kinds.has('site')?'<span>行动</span>':'')+
+      (kinds.has('resource')?'<span class="bmb-resource">资源</span>':'')
+    atlas.classList.add('bmb-locating')
+    highlight(layer,targets)
+    fitReview()
+    // The replay dialog closes immediately after locate() returns.
+    queueMicrotask(()=>{if(review&&atlas.isConnected)backButton.focus({preventScroll:true})})
+    return true
+  }
+  const backButton=atlas.querySelector('[data-bmb-back]')
+  backButton.onclick=()=>resetReview(true)
+  atlas.onkeydown=e=>{if(review&&e.key==='Escape')resetReview(true)}
+  const observer=new ResizeObserver(()=>{
+    if(review)fitReview()
+    else change(1)
+  })
   observer.observe(svg)
   change(1)
-  return {id,atlas,cam,layer,tip,destroy:()=>{clearTimeout(tooltipTimer);observer.disconnect()}}
+  return {id,atlas,cam,layer,tip,locate,resetReview,destroy:()=>{clearTimeout(tooltipTimer);observer.disconnect()}}
 }
 export function renderBoard(root,v,picks){
   const id=picks.room.id
+  current?.resetReview()
   if(current?.atlas.parentNode!==root||current.id!==id)
     current=mount(root,id,current?.id===id?current?.cam:null)
   current.atlas.querySelector('.bmb-years').textContent='英格兰中部 · '+(v.era==='canal'?'1770 – 1830':'1830 – 1870')
   current.select=picks.select
   current.tip.hidden=true
   current.layer.innerHTML=position(v,picks)
+}
+
+export function locateAction(root,receipt,onBack){
+  if(!current||current.atlas.parentNode!==root)return false
+  return current.locate(receipt,onBack)
 }

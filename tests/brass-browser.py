@@ -28,6 +28,7 @@ DEVICES = [
     ('landscape', 844, 390, '兰开夏'),
 ]
 GAME = '.bb-game[data-serial]'
+FEED = '#action-feed[open]'
 
 
 @contextmanager
@@ -143,6 +144,70 @@ def wait_version(page, room):
     wait(page, f'{GAME}[data-serial="{room["view"]["serial"]}"]')
 
 
+def receipt_numbers(page):
+    return page.locator(f'{FEED} [data-receipt]').evaluate_all(
+        'rows => rows.map(row => Number(row.dataset.receipt))')
+
+
+def accept_feed(page):
+    click(page, FEED + ' [data-feed-accept]')
+    page.locator(FEED).wait_for(state='hidden')
+
+
+def check_read_after_reload(page, room):
+    page.reload()
+    wait_version(page, room)
+    wait(page, '[data-bb=replay]')
+    assert not page.locator(FEED).count(), 'Already acknowledged actions replayed on reload'
+    assert read_room(page) == room, 'Reload changed the visible room'
+
+
+def acknowledge(page, room, last=0, *, seat=None, capture=None, reload_unread=False):
+    # Public receipt numbers are identical across seats. Mixed games can
+    # receive several updates before the spectator returns to their tab.
+    wait_version(page, room)
+    seat = room['seat'] if seat is None else seat
+    entries = room['view']['receipts']
+    fresh = [entry for entry in entries if entry['number'] > last]
+    expected = [entry['number'] for entry in fresh]
+    assert expected == sorted(set(expected)), expected
+    if any(entry['actor'] != seat for entry in fresh):
+        latest = f'{FEED} [data-receipt="{expected[-1]}"]'
+        wait(page, latest)
+        if reload_unread:
+            page.reload()
+            wait_version(page, room)
+            wait(page, latest)
+        assert receipt_numbers(page) == expected, 'Missing, duplicate or out-of-order feedback'
+        assert not page.locator('#brass-ledger[open]').count(), 'Settlement overtook unread actions'
+        if capture and len(expected) > 1:
+            screenshot(page, capture + '-feed')
+        accept_feed(page)
+    else:
+        assert not page.locator(FEED).count(), 'Own action raised a blocking dialog'
+        if fresh:
+            wait(page, '#action-toast')
+    return expected[-1] if fresh else last
+
+
+def replay(page, room, name, locate=False):
+    click(page, '[data-bb=replay]')
+    wait(page, FEED + ' [data-receipt]')
+    numbers = [entry['number'] for entry in room['view']['receipts']]
+    assert receipt_numbers(page) == numbers[::-1], 'History must show all actions newest first'
+    screenshot(page, name + '-replay')
+    if locate:
+        click(page, FEED + ' [data-feed-map]')
+        wait(page, '[data-bmb-back]')
+        assert not page.locator(FEED).count()
+        screenshot(page, name + '-locate')
+        click(page, '[data-bmb-back]')
+        wait(page, FEED)
+        assert receipt_numbers(page) == numbers[::-1]
+        assert read_room(page) == room, 'Locating an action must not advance the game'
+    accept_feed(page)
+
+
 def waiting(pages, url, capacity):
     host = pages[0]
     new_game(host, url, capacity)
@@ -170,12 +235,14 @@ def waiting(pages, url, capacity):
     humans = pages[:2] if capacity == 3 else pages[:capacity]
     wait(host, '[data-do=begin]:enabled')
     click(host, '[data-do=begin]')
+    seen = []
     for i, p in enumerate(humans):
         wait(p, GAME)
         room = read_room(p)
         assert room['seat'] == i and room['capacity'] == capacity
         assert room['bots'] == ([2] if capacity == 3 else [])
         check_private(room)
+        seen.append(acknowledge(p, room))
         if capacity == 4:
             screenshot(p, DEVICES[i][0] + '-table')
             check_board(p)
@@ -200,12 +267,21 @@ def waiting(pages, url, capacity):
     # Play through every human's first turn. Each tab must learn of its turn
     # via normal room synchronization; no injected click or UI state.
     for i in range(len(humans)):
-        current = humans[room['view']['turn']]
-        wait_version(current, room)
+        seat = room['view']['turn']
+        current = humans[seat]
+        seen[seat] = acknowledge(current, room, seen[seat], seat=seat,
+                                 capture=DEVICES[seat][0], reload_unread=capacity == 2 and i == 1)
         room = move(current, room, 'pass')
-    for p in humans:
-        wait_version(p, room)
-        assert read_room(p)['logs'] == room['logs']
+        assert room['view']['receipts'][-1]['number'] > seen[seat]
+        seen[seat] = acknowledge(current, room, seen[seat])
+    for seat, p in enumerate(humans):
+        acknowledge(p, room, seen[seat], seat=seat, capture=DEVICES[seat][0])
+        visible = read_room(p)
+        assert visible['logs'] == room['logs']
+        assert visible['view']['receipts'] == room['view']['receipts']
+        if capacity == 4 and seat < 2:
+            replay(p, visible, DEVICES[seat][0])
+            check_read_after_reload(p, visible)
     print(f'{capacity} seats: lobby, start, first turns and public records OK', flush=True)
 
 
@@ -244,6 +320,12 @@ def move(page, previous, kind, capture=None):
     if 'prefix' in packet:
         assert packet['prefix']['length'] == len(previous['logs'])
         room['logs'] = previous['logs'] + room['logs']
+        prior = previous['view']['receipts']
+        last = prior[-1]['number'] if prior else 0
+        assert packet['prefix']['last'] == last
+        delta = room['view']['receipts']
+        assert delta and all(entry['number'] > last for entry in delta)
+        room['view']['receipts'] = prior + delta
     wait_version(page, room)
     return room
 
@@ -273,6 +355,7 @@ def choose(page, view, used):
 def preview_check(page, url, capacity, caption):
     new_game(page, url, capacity, solo=True)
     room = read_room(page)
+    acknowledge(page, room)
     click(page, '[data-kind=loan]')
     click(page, '.bb-forecast summary')
     assert page.locator('.bb-delta span').count() == capacity
@@ -283,11 +366,13 @@ def preview_check(page, url, capacity, caption):
 
 
 def complete(page, url, capacity, intro=False):
+    label = 'intro' if intro else str(capacity)
     new_game(page, url, capacity, solo=True, intro=intro)
     assert ('教学' in page.locator('.bb-age').inner_text()) == intro
     room = read_room(page)
     assert room['bots'] == list(range(1, capacity))
     check_private(room)
+    seen = acknowledge(page, room)
     if capacity == 2:
         size = page.viewport_size
         for width, height in ((320, 568), (667, 375)):
@@ -298,14 +383,14 @@ def complete(page, url, capacity, intro=False):
     for section in ('mat', 'market', 'scores', 'logs'):
         click(page, f'[data-panel={section}]:visible')
         wait(page, '#brass-ledger[open]')
-        screenshot(page, f'{capacity}-{section}')
+        screenshot(page, f'{label}-{section}')
         if section == 'mat' and page.locator('[data-bp=gallery]').count():
             click(page,'[data-bp=gallery]')
             board=page.locator('[data-bp=zoom] img')
             board.wait_for()
             page.wait_for_function("document.querySelector('[data-bp=zoom] img').naturalWidth > 0")
             assert board.evaluate('img=>img.naturalWidth')==1936
-            screenshot(page, f'{capacity}-gallery')
+            screenshot(page, f'{label}-gallery')
             click(page, '[data-bp=zoom]')
             wait(page, '.bp-magnified')
             click(page, '[data-bp=mat]')
@@ -314,23 +399,28 @@ def complete(page, url, capacity, intro=False):
 
     used = Counter()
     counts = Counter()
+    captured_batch = False
     while room['status'] == 'playing':
         view = room['view']
         assert view['turn'] == 0 and sum(used.values()) < 100
         if sum(used.values()) == 5:
-            page.reload()
-            wait_version(page, room)
-            assert read_room(page) == room, 'Mid-game resume changed player view or logs'
+            check_read_after_reload(page, room)
+            replay(page, room, f'{label}-turn', locate=True)
         era = view['era']
         if view['phase'] == 'act':
             counts[era] += 1
         kind = choose(page, view, used)
-        capture = f'{capacity}-{kind}' if not used[kind] else None
+        capture = f'{label}-{kind}' if not used[kind] else None
         used[kind] += 1
         updated = move(page, room, kind, capture)
         assert updated['version'] == room['version'] + 1, 'Multiple commits from one submit'
         assert updated['view']['serial'] > view['serial']
         check_private(updated)
+        assert updated['view']['receipts'][-1]['number'] > seen
+        batch = updated['view']['receipts'][-1]['number'] - seen
+        capture = f'{label}-opponents' if batch > 1 and not captured_batch else None
+        seen = acknowledge(page, updated, seen, capture=capture)
+        captured_batch = captured_batch or bool(capture)
         room = updated
         if room['view']['era'] != era or room['status'] == 'finished':
             wait(page, '#brass-ledger[open]')
@@ -341,11 +431,11 @@ def complete(page, url, capacity, intro=False):
                 page.locator('.bp-intro summary').first.click()
                 screenshot(page, 'intro-settlement')
             else:
-                screenshot(page, f'{capacity}-{era}-settlement')
+                screenshot(page, f'{label}-{era}-settlement')
             assert len(room['view']['settlements']) == (1 if era == 'canal' else 2)
             click(page, '#brass-ledger [data-bp=accept]')
             page.locator('#brass-ledger').wait_for(state='hidden')
-            screenshot(page, f'{capacity}-{era}-after')
+            screenshot(page, f'{label}-{era}-after')
             check_board(page)
             print(f'{capacity} seats {era}: {counts[era]} regular actions', flush=True)
     assert room['status'] == 'finished' and room['result']
@@ -360,9 +450,7 @@ def complete(page, url, capacity, intro=False):
     entries = page.locator('.bp-record > div > span').all_text_contents()
     assert entries == room['logs'][::-1], 'Visible log lost, duplicated or reordered an entry'
     close_panel(page)
-    page.reload()
-    wait_version(page, room)
-    assert read_room(page) == room, 'Final score or logs changed after reload'
+    check_read_after_reload(page, room)
     print(f'{capacity} seats finished via UI: {dict(used)}', flush=True)
 
 

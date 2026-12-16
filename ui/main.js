@@ -1,3 +1,5 @@
+import {tutorial,lessonLabel} from './tutorial.js'
+import {disposeFeed} from './action-feed.js'
 import {cursor,unpack,waitingForOpponent} from './room-sync.js'
 import { games } from '../games/index.mjs'
 import * as twilight from './ts.js'
@@ -7,11 +9,11 @@ import * as classic from './classic.js'
 import { extraCatalogue } from './extra-catalogue.js'
 
 const catalogue = {
-  twilight:{title:'冷战热斗',type:'策略',time:'120–180',level:'困难',line:'执掌美国或苏联，在十个回合的历史事件与全球博弈中争夺影响力。',cover:'space',poster:'poles',ui:twilight},
-  brass:{title:'工业革命：伯明翰',type:'策略',time:'60–120',level:'困难',line:'从运河走向铁路，在英格兰中部兴建工厂、争夺市场，经营跨越百年的产业。',ui:brass},
+  twilight:{practice:()=>import('./learn-twilight-cards.js'),practiceName:'逐张练牌',learn:()=>import('./learn-twilight.js'),title:'冷战热斗',type:'策略',time:'120–180',level:'困难',line:'执掌美国或苏联，在十个回合的历史事件与全球博弈中争夺影响力。',cover:'space',poster:'poles',ui:twilight},
+  brass:{learn:()=>import('./learn-brass.js'),title:'工业革命：伯明翰',type:'策略',time:'60–120',level:'困难',line:'从运河走向铁路，在英格兰中部兴建工厂、争夺市场，经营跨越百年的产业。',ui:brass},
   poles: {title:'两极之间',type:'策略',time:'10–15',level:'中等',line:'回到冷战年代，在六大洲秘密部署影响力，争夺世界格局的主导权。',cover:'space',ui:poles},
-  gomoku:{title:'五子棋',type:'棋类',time:'5–10',level:'简单',line:'方寸棋盘，黑白交锋。抢先连成五子，在攻守转换间赢下棋局。',ui:classic},
-  reversi:{title:'黑白棋',type:'棋类',time:'10–20',level:'中等',line:'夹击对手，翻转棋子。巧妙占领四角，让最后一步也能改变全局。',ui:classic},
+  gomoku:{learn:()=>import('./learn-gomoku.js'),title:'五子棋',type:'棋类',time:'5–10',level:'简单',line:'方寸棋盘，黑白交锋。抢先连成五子，在攻守转换间赢下棋局。',ui:classic},
+  reversi:{learn:()=>import('./learn-reversi.js'),title:'黑白棋',type:'棋类',time:'10–20',level:'中等',line:'夹击对手，翻转棋子。巧妙占领四角，让最后一步也能改变全局。',ui:classic},
   ...extraCatalogue
 }
 const ids=Object.keys(catalogue).filter(k=>k!=='poles')
@@ -61,7 +63,7 @@ async function api(path,body,extra={},signal){
   if(!r.ok||d.error) throw Object.assign(Error(d.error||'请求失败'),{status:r.status})
   return d
 }
-const artwork=(k,variant)=>'/art/'+(catalogue[k][variant]||k)+(k==='brass'?'.svg':'.webp')
+const artwork=(k,variant)=>'/art/'+(catalogue[k][variant]||k)+((k==='brass'||catalogue[k].format==='svg')?'.svg':'.webp')
 const cover=k=>`<img class="cover" src="${artwork(k,'cover')}" alt="">`
 const meta=k=>`<span class="meta"><span>${icon('rooms',17)}${groupGame(k)?'2–'+games[k].maxPlayers:'2'} 人</span><span>${icon('clock',16)}${catalogue[k].time} 分钟</span><span>${icon('level',16)}${catalogue[k].level}</span></span>`
 const joinBtn=()=>button('join',icon('enter')+'加入房间','outline join')
@@ -82,6 +84,8 @@ function featured(){
 function favorites(){
   try{return JSON.parse(localStorage.getItem('favorites:'+data.user)||'[]')}catch{return []}
 }
+const teach=(k,cls)=>catalogue[k].learn?button('learn:'+k,icon('book',16)+lessonLabel(k,data.user),cls,
+  'aria-label="'+catalogue[k].title+' · '+lessonLabel(k,data.user)+'"'):''
 function cards(){
   const liked=favorites()
   const visible=ids.filter(k=>{
@@ -92,6 +96,7 @@ function cards(){
     const g=catalogue[k],active=liked.includes(k)
     return `<article class="gameCard">
       <button class="cardBody" data-do="details:${k}">${cover(k)}<span class="cardInfo"><span class="name">${g.title}<small class="tag ${k}">${g.type}</small></span>${meta(k)}</span></button>
+      ${teach(k,'card-learn')}
       ${button('like:'+k,icon('heart',18,active),'glass heart '+(active?'liked':''),`aria-pressed="${active}" aria-label="${active?'取消收藏':'收藏'}${g.title}"`)}
     </article>`
   }).join('')||`<div class="empty">${data.q?'没有找到匹配的游戏':'点击游戏封面上的爱心来收藏游戏'}</div>`
@@ -155,7 +160,7 @@ function withUser(callback){return data.user?callback():auth('login',callback)}
 function details(k,onlyRules=false){
   const g=catalogue[k]
   const rules=games[k].rules.split('\n').map(p=>`<p>${esc(p).replace(/^(.+?)｜/,'<strong>$1</strong>　')}</p>`).join('')
-  modal(g.title+(onlyRules?' · 规则':''),`${onlyRules?'':cover(k)+meta(k)}<div class="rules">${rules}</div>${onlyRules?'':`<div class="actions">${button('create:'+k,icon('plus')+'创建房间','primary')+button('ai:'+k,icon('bot')+'人机对战','outline')}</div>`}`)
+  modal(g.title+(onlyRules?' · 规则':''),`${onlyRules?'':cover(k)+meta(k)+teach(k,'lesson-entry wide')}<div class="rules">${rules}</div>${onlyRules?'':`<div class="actions">${button('create:'+k,icon('plus')+'创建房间','primary')+button('ai:'+k,icon('bot')+'人机对战','outline')}</div>`}`)
 }
 const settings=()=>`<div id="tsSettings"><label>我的阵营<select name="hostSeat"><option value="0">苏联 · 红方</option><option value="1">美国 · 蓝方</option></select></label>
     <label>牌组<select name="deck"><option value="full">豪华版 · 含 7 张可选牌（110 张）</option><option value="base">标准牌组（103 张）</option></select></label>
@@ -170,7 +175,7 @@ function capacityField(k,solo=false){
     const n=i+2
     return `<option value="${n}" ${n===max?'selected':''}>${n} 人${solo?' · 你和 '+(n-1)+' 名 AI':''}</option>`
   })
-  const mode=k==='brass'?'<label>游戏模式<select name="brassMode"><option value="standard">标准局 · 运河与铁路</option><option value="intro">教学局 · 只玩运河，另计奖励分</option></select></label>':''
+  const mode=k==='brass'?'<label>游戏模式<select name="brassMode"><option value="standard">标准局 · 运河与铁路</option><option value="intro">运河短局 · 规则书教学局，另计奖励分</option></select></label>':''
   return `<label>本局人数<select name="capacity">${options.join('')}</select></label>`+mode
 }
 function soloGame(k){
@@ -444,9 +449,30 @@ function route(){
   stopSync()
   $('#connection').hidden=true
   data.room=null;data.listing=null
+  disposeFeed()
   poles.disposeTable?.()
   twilight.disposeTable?.()
+  main.onclick=null
+  main.onchange=null
   const hash=location.hash.slice(1)
+  const [,lesson,track]=hash.match(/^learn\/([a-z0-9-]+)(?:\/(cards))?$/)||[]
+  if(ids.includes(lesson)&&catalogue[lesson].learn){
+    data.page='learn'
+    header()
+    main.innerHTML='<div class="empty">正在准备教学…</div>'
+    const g=catalogue[lesson]
+    document.title=g.title+' · 新手教学 · 同桌'
+    window.scrollTo(0,0)
+    const practice=track&&g.practice
+    const alternate=g.practice&&{href:'#learn/'+lesson+(practice?'':'/cards'),name:practice?'基础教学':g.practiceName}
+    const course=practice?lesson+'/cards':lesson
+    ;(practice||g.learn)().then(module=>{
+      if(locationKey===seq)tutorial(main,{id:lesson,course,alternate,user:data.user,title:g.title,...module})
+    }).catch(()=>{
+      if(locationKey===seq)main.innerHTML='<div class="empty">加载失败，请刷新重试。 <a href="#home">返回大厅</a></div>'
+    })
+    return
+  }
   data.page=/^room\/[A-Z0-9]{6}$/.test(hash)?'room':['mine','rooms'].includes(hash)?hash:'home'
   document.title='同桌 · 线上桌游馆'
   header()
@@ -470,6 +496,7 @@ async function act(action,k){
     case 'switch':auth(k,afterLogin);break
     case 'slide':case 'prev':case 'next':
       data.index=action==='slide'?+k:(data.index+(action==='prev'?-1:1)+ids.length)%ids.length;featured();break
+    case 'learn':dlg.close();location.hash='learn/'+k;break
     case 'details':case 'rules':details(k,action==='rules');break
     case 'like':{
       const a=new Set(favorites())

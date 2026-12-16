@@ -2,6 +2,10 @@
 
 同桌上的《冷战热斗》（Twilight Struggle）由 Ananda Gupta 与 Jason Matthews 的桌游改编，原出版商为 GMT Games。本项目是非官方的学习和测试版本。中文名称、事件和规则提示由所提供的英文资料译写，尚未逐项对照官方中文说明书。
 
+## 固定步骤教学
+
+[基础教学](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight)用 10 章 43 个步骤演练部署、头条、影响力、事件先后、政变、调整、太空、区域计分、中国牌与胜负。局面和骰点均已固定。另有[逐张练牌](https://tongzhuo-hs-play.huasenxiong.chatgpt.site/#learn/twilight/cards)，标准牌和可选牌共 110 道独立判断题。可按牌号跳转，每题答对后显示完整中文牌文。两门课程分别保存本机进度。每张牌的练习聚焦一个判断，未穷举不同事件组合。
+
 ## 在两台设备上进行一局
 
 1. 各自登录不同的账号。房主选择「冷战热斗」→「创建房间」，选择阵营和牌组。默认含可选牌，可以改为标准牌组。选择「人机对战」时也可以任选阵营。

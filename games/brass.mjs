@@ -48,7 +48,7 @@ export function create({playerCount:n=2,intro=false}={}){
   if(![2,3,4].includes(n))throw Error('请选择 2 至 4 人')
   const s={serial:0,phase:'act',era:'canal',round:1,rounds:12-n,players:[],
     order:shuffle(Array.from({length:n},(_,i)=>i)),links:{},buildings:{},market:{coal:13,iron:8},
-    deck:shuffle(deck(n)),merchants:merchants(n),logs:[],result:null,settlements:[]}
+    deck:shuffle(deck(n)),merchants:merchants(n),logs:[],result:null,settlements:[],receipts:Object.freeze([])}
   for(let i=0;i<n;i++){
     const p={money:17,pos:10,vp:0,spent:0,stock:Object.fromEntries(types.map(k=>[k,0])),hand:[],discard:[],top:null}
     refill(s,p)
@@ -65,8 +65,8 @@ export function create({playerCount:n=2,intro=false}={}){
 export const result=s=>s.result
 export const logs=s=>s.logs.slice()
 export function view(s,seat){
-  const {logs,players,deck,...publicState}=s
-  return {...publicState,deck:deck.length,players:players.map((p,i)=>({...p,
+  const {logs,players,deck,receipts=[],...publicState}=s
+  return {...publicState,receipts:immutable(receipts),deck:deck.length,players:players.map((p,i)=>({...p,
     hand:i===seat?p.hand.slice():p.hand.length,discard:p.discard.length}))}
 }
 const tile=b=>tiles[b.type][b.index]
@@ -198,6 +198,7 @@ function next(s){
   })
   s.logs.push('第 '+s.round+' 轮结账 · '+books.join(' / ')+(final?' · 终局不收收入':''))
   resolveDebt(s)
+  if(!final)return s.order
 }
 
 function discard(s,p,plan,discards){
@@ -228,7 +229,7 @@ function execute(s,seat,plan){
 export function preview(visible,plan){
   if(!['build','network','develop','sell','loan'].includes(plan.kind))return null
   const seat=visible.turn
-  const after=structuredClone({...visible,settlements:[],logs:[]})
+  const after=structuredClone({...visible,settlements:[],logs:[],receipts:[]})
   execute(after,seat,plan)
   const before=tally(visible)
   return {
@@ -236,6 +237,61 @@ export function preview(visible,plan){
     flips:after.logs.filter(note=>note.includes('翻面')),
     scores:tally(after).map((row,i)=>({total:row.total,delta:row.total-before[i].total}))
   }
+}
+
+// Keep earlier records shared across bot replies. JSON restores mutable arrays,
+// so take a frozen copy on first use rather than freezing the caller's state.
+function immutable(value){
+  if(value===null||typeof value!=='object'||Object.isFrozen(value))return value
+  if(Array.isArray(value))return Object.freeze(value.map(immutable))
+  return Object.freeze(Object.fromEntries(Object.entries(value).map(([k,v])=>[k,immutable(v)])))
+}
+
+// Public fields only. In particular, a build plan's "cards" lists *every*
+// matching card in hand and must never reach other seats. Discards, flips
+// and auto-sales already have public log entries in [from, until).
+function receipt(before,s,plan){
+  const {turn:actor,era,round,remaining}=before
+  const action=(era==='canal'&&round===1)||remaining===2?1:2
+  const r={number:s.serial,actor,kind:plan.kind,era,round,action,
+    from:before.logs.length,until:s.logs.length}
+  if(plan.cost>0)r.cost=plan.cost
+  if(plan.slot){
+    const b=s.buildings[plan.slot]??before.buildings[plan.slot]
+    r.slot=plan.slot
+    r.type=b.type
+    r.level=tile(b).level
+  }
+  if(plan.edges)r.edges=plan.edges
+  if(plan.types)r.types=plan.types
+  if(plan.merchant!=null){
+    r.merchant=plan.merchant
+    if(plan.sources.some(p=>p.from==='merchant'))r.merchantBeer=true
+  }
+  for(const [i,p] of before.players.entries()){
+    const q=s.players[i]
+    if(p.money!==q.money||p.pos!==q.pos||p.vp!==q.vp){
+      ;(r.changes??=[]).push([i,p.money,q.money,p.pos,q.pos,p.vp,q.vp])
+    }
+  }
+  for(const source of plan.sources||[]){
+    const owner=before.buildings[source.from]?.owner
+    if(owner==null||owner===actor)continue
+    const existing=r.borrowed?.find(([slot])=>slot===source.from)
+    if(existing)existing[2]++
+    else (r.borrowed??=[]).push([source.from,owner,1])
+  }
+  const old=before.buildings[plan.slot]
+  if(plan.kind==='build'&&old&&old.owner!==actor)r.replaced=old.owner
+  for(const key of new Set([...Object.keys(before.buildings),...Object.keys(s.buildings)])){
+    const x=before.buildings[key]?.qty??0,y=s.buildings[key]?.qty??0
+    if(x!==y)(r.resources??=[]).push([key,x,y,(s.buildings[key]??before.buildings[key]).type])
+  }
+  for(const k of ['coal','iron']){
+    const x=before.market[k],y=s.market[k]
+    if(x!==y)(r.market??=[]).push([k,x,y])
+  }
+  return r
 }
 
 // Reuse generated plans only for the exact in-memory state of an immediate bot
@@ -260,8 +316,7 @@ export function play(state,seat,action){
       p.money+=amount
       delete s.buildings[plan.slot]
       s.logs.push(who+'变卖'+cities[plan.slot.split(':')[0]].name+names[b.type]+'，收回 £'+amount)
-      resolveDebt(s)
-      return s
+      break
     }
     case 'pass':s.logs.push(who+'跳过行动');break
     case 'scout':
@@ -270,12 +325,18 @@ export function play(state,seat,action){
     case 'done':s.logs.push(who+'结束出售');break
     default:
       execute(s,seat,plan)
-      if(plan.kind==='sell'){
-        s.phase='sell'
-        if(options(s,seat).length)return s
-      }
+      if(plan.kind==='sell')s.phase='sell'
   }
-  next(s)
+  // Snapshot before collecting income, clearing obsolete tiles or scoring.
+  // Continuations and compulsory sales each get their own serial and log span.
+  const record=receipt(state,s,plan)
+  if(plan.kind==='liquidate')resolveDebt(s)
+  else if(plan.kind!=='sell'||!options(s,seat).length){
+    const order=next(s)
+    if(order)record.order=order
+  }
+  record.end=s.logs.length
+  s.receipts=immutable([...(state.receipts??[]),record])
   return s
 }
 export function bot(s,seat){
