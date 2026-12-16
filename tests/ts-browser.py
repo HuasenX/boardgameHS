@@ -15,18 +15,22 @@ DEVICES = [('laptop',1280,720,False),('phone',390,844,True),('sideways',844,390,
 FIXTURE = """
 import {create,play,view,logs} from '/games/twilight.mjs'
 let s=create({civilWar:true})
-s.hands=[[8,7,31,33,9,10,16,14],[18,20,28,25,35,19,23,26]]
+s.hands=[[8,7,22,33,9,10,16,14],[18,20,28,25,35,19,23,26]]
+const seat=location.search==='?us'?1:0
 const act=(seat,value,count)=>{s=play(s,seat,{serial:s.serial,value,count})}
 window.fetch=async (path,options)=>{
   if(path==='/api/me')return Response.json({user:'测试玩家'})
+  s=JSON.parse(localStorage.getItem('game'))||s
   if(options.body){
     const {action}=JSON.parse(options.body)
-    s=play(s,0,action)
+    s=play(s,seat,action)
+    if(location.search!=='?two' && s.queue[0]?.type==='event' && s.queue[0]?.id===22 && s.wait?.seat===1)act(1,'romania')
     if(s.phase==='setup' && view(s,1).options.length)act(1,'westgermany',7)
     if(s.phase==='headline' && s.headlines[0])act(1,18)
+    localStorage.setItem('game',JSON.stringify(s))
   }
-  return Response.json({room:{id:'TEST01',game:'twilight',seat:0,version:s.serial,status:'playing',
-    expiresAt:Date.now()+86400000,players:['测试玩家','对手'],view:view(s,0),logs:logs(s,0)}})
+  return Response.json({room:{id:'TEST01',game:'twilight',seat,version:s.serial,status:'playing',
+    expiresAt:Date.now()+86400000,players:['测试玩家','对手'],view:view(s,seat),logs:logs(s,seat)}})
 }
 await import('/ui/main.js')
 """
@@ -47,10 +51,11 @@ def assets(route):
     return route.fulfill(path=path,content_type=mime)
 
 def run(browser,name,w,h,touch):
-    page=browser.new_page(viewport=dict(width=w,height=h),has_touch=touch,is_mobile=touch,locale='zh-CN')
-    page.set_default_timeout(3000)
+    context=browser.new_context(viewport=dict(width=w,height=h),has_touch=touch,is_mobile=touch,locale='zh-CN')
+    context.set_default_timeout(4500)
+    page=context.new_page()
     page.on('pageerror',lambda ex:print('ERROR',ex,flush=True))
-    page.route('**/*',assets)
+    context.route('**/*',assets)
     def press(sel):
         node=page.locator(sel)
         (node.tap if touch else node.click)()
@@ -65,6 +70,11 @@ def run(browser,name,w,h,touch):
             const r=el.getBoundingClientRect()
             return r.left<v.left||r.right>v.right||r.top<v.top||r.bottom>v.bottom
           }).map(el=>el.dataset.place)
+          const bar=document.querySelector('.ts-areas').getBoundingClientRect()
+          for(const tool of document.querySelectorAll('.ts-areas button,.ts-areas input')){
+            const r=tool.getBoundingClientRect()
+            if(r.right>bar.right+1||r.left<bar.left-1)clipped.push('toolbar '+tool.outerHTML.slice(0,60))
+          }
           // The red badge's separator must stay outside the painted digit.
           for(const badge of document.querySelectorAll('.ts-label i')){
             if(!badge.offsetWidth)continue
@@ -87,7 +97,8 @@ def run(browser,name,w,h,touch):
         }""")
         assert not issues, issues
     try:
-        page.goto('https://board.test/#room/TEST01')
+        two=name=='laptop'
+        page.goto('https://board.test/'+('?two' if two else '')+'#room/TEST01')
         page.locator('.ts-viewport').wait_for()
         shot('start')
         check()
@@ -117,9 +128,12 @@ def run(browser,name,w,h,touch):
         press('[data-fold=race]')
         check()
         press('[data-fold=race]')
+        press('[data-place=romania]')
+        if not page.locator('dialog.ts-modal').is_visible():press('[data-place=romania]')
+        press('[data-commit]')
         press('[data-place=poland]')
         if not page.locator('dialog.ts-modal').is_visible():press('[data-place=poland]')
-        for _ in range(5):press('[data-more]')
+        for _ in range(4):press('[data-more]')
         press('[data-commit]')
         shot('hand')
         press('.ts-fan [data-card="8"]')
@@ -127,8 +141,7 @@ def run(browser,name,w,h,touch):
         for _ in range(2):press('[data-ack]')
         press('.ts-fan [data-card="7"]')
         shot('card')
-        press('[data-commit]:has-text("点行动")')
-        press('[data-select]:has-text("影响力")')
+        press('[data-operation=influence]')
         shot('ops')
         check()
         press('[data-retract]')
@@ -136,13 +149,49 @@ def run(browser,name,w,h,touch):
         shot('scores')
         press('.ts-dismiss')
         check()
+        press('.ts-fan [data-card="22"]')
+        shot('order')
+        press('[data-commit]:has-text("先结算对方事件")')
+        if two:
+            page.locator('.ts-prompt:has-text("等待对手")').wait_for()
+            assert not page.locator('[data-event-ack]').count()
+            other=context.new_page()
+            other.goto('https://board.test/?us#room/TEST01')
+            for _ in range(2):other.locator('[data-ack]').click()
+            other.locator('[data-area=east]').click()
+            other.locator('[data-place=romania]').click()
+            other.screenshot(path=OUT/f'{name}-opponent.png',animations='disabled')
+            other.locator('[data-commit]').click()
+            other.locator('.ts-prompt:has-text("等待对手")').wait_for()
+            other.close()
+            page.bring_to_front()
+        page.locator('[data-event-ack]').wait_for()
+        if two:
+            page.reload()
+            page.locator('[data-event-ack]').wait_for()
+        shot('event')
+        receipt=page.locator('.ts-receipt').inner_text()
+        assert '罗马尼亚' in receipt and '0 → 1' in receipt, receipt
+        assert not page.locator('.ts-commands').is_visible()
+        press('[data-event-ack]')
+        shot('continue')
+        if two:
+            page.reload()
+            page.locator('.ts-commands').wait_for()
+            assert not page.locator('[data-event-ack]').count()
+            press('[data-replay-event]')
+            assert '罗马尼亚' in page.locator('.ts-receipt').inner_text()
+            press('.ts-dismiss')
+        press('.ts-commands [data-select]:has-text("放置影响力")')
+        assert not page.locator('[data-event-ack]').is_visible()
+        check()
         print(name,'OK',flush=True)
     except Exception as e:
         shot('error')
         print(name,str(e)[:300],flush=True)
         return False
     finally:
-        page.close()
+        context.close()
     return True
 
 if __name__=='__main__':

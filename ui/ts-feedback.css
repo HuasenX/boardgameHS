@@ -44,6 +44,27 @@
 .ts-result-stats b {border-radius:6px;padding:7px 10px;background:#dfe7d6;color:#304d34;font-size:.94rem}
 .ts-report-lines>div {padding:7px 0;font-size:.94rem;line-height:1.5;border-bottom:1px solid #ddd0b8}
 .ts-report-lines .ts-roll-line {font-weight:700;color:#723917;background:#f2dfba;padding:8px}
+.ts-stage-choice {
+  color:var(--party);font-size:.96rem;border-left:4px solid currentColor;
+  padding:8px 12px;margin:8px 0;background:#ffffff85;border-radius:3px;
+}
+.ts-stage-choice b {font-size:1.08rem}
+.ts-event-receipt .ts-report-lines > div {
+  font-size:1rem;font-weight:650;line-height:1.5;border:0;padding:6px 0;
+  font-variant-numeric:tabular-nums;
+}
+.ts-event-receipt .ts-report-lines .ts-roll-line {padding-inline:8px}
+.ts-event-receipt > small {color:#786648}
+@media (min-width:640px) and (max-height:520px) {
+  .ts-wrap .ts-modal:has(.ts-event-receipt) {width:min(720px,94vw)}
+  .ts-modal:has(.ts-event-receipt) .ts-dialogInner {padding:15px 20px}
+  .ts-event-receipt {
+    display:grid;grid-template-columns:1.15fr 1fr;column-gap:18px;
+    align-items:start;grid-auto-rows:min-content;
+  }
+  .ts-event-receipt > * {grid-column:2}
+  .ts-event-receipt .ts-play-face {grid-area:1 / 1 / span 12; margin:0}
+}
 .ts-ack {position:sticky;bottom:0;width:100%;min-height:46px;background:#244955;color:white;
   font-weight:700;border-radius:8px;margin-top:16px;box-shadow:0 -7px 12px #f6efde}
 .ts-ack:hover {background:#16333c}

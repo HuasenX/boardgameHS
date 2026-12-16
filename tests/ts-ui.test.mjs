@@ -21,7 +21,7 @@ function table(t){
   function render(){
     room.view=view(s,room.seat)
     room.logs=logs(s,room.seat)
-    renderTable(root,room,async a=>{act(room.seat,a.value,a.count);render()})
+    renderTable(root,room,async a=>{s=play(s,room.seat,a);render()})
   }
   const q=sel=>root.querySelector(sel)
   const click=sel=>{assert.ok(q(sel),sel);q(sel).click()}
@@ -134,9 +134,9 @@ test('手牌悬浮、直接重选行动、整张收回、点击历史及政变�
   const selector='.ts-fan [data-card="7"]'
   q(selector).dispatchEvent(new window.Event('pointerover',{bubbles:true}))
   assert.match(q('.ts-hover-card').textContent,/社会主义/)
-  click(selector);choose('ops:7')
-  assert.ok(!q('dialog').open)
-  choose('influence')
+  click(selector)
+  assert.ok(!q('.ts-sidebar [data-select]'))
+  click('[data-operation=influence]')
   assert.ok(!q('dialog').open)
   choose('back')
   assert.ok(!q('dialog').open)
@@ -147,8 +147,10 @@ test('手牌悬浮、直接重选行动、整张收回、点击历史及政变�
   click('[data-retract]')
   assert.ok(room.view.hand.includes(7))
   assert.equal(room.view.chinaPoints,0)
-  click(selector);choose('ops:7')
-  choose('coup');click('[data-place=iran]');click('[data-commit]')
+  click(selector);click('[data-operation=coup]')
+  click('[data-place=iran]')
+  assert.ok(q('.ts-coup-outlook'))
+  click('[data-commit]')
   assert.match(q('.ts-receipt').textContent,/掷骰/)
   assert.match(q('.ts-receipt').textContent,/政变结果/)
   click('[data-ack]')

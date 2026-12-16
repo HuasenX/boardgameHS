@@ -62,8 +62,7 @@ function hand(room, usable) {
   const hand = [...v.hand]
   if (v.china===room.seat && !hand.includes(6)) hand.push(6)
   return `<section class="ts-hand" aria-label="手牌">
-    <div class="ts-handlabel">${tag('手牌 '+v.hand.length,'data-fold="hand" aria-controls="ts-fan" title="展开或收起手牌"')}
-    <div>${tag(icon('prev'),'data-slide="-1" aria-label="上一组手牌"')}${tag(icon('next'),'data-slide="1" aria-label="下一组手牌"')}</div></div>
+    <div class="ts-handlabel"><div>${tag(icon('prev'),'data-slide="-1" aria-label="上一组手牌"')}${tag(icon('next'),'data-slide="1" aria-label="下一组手牌"')}</div></div>
     <div class="ts-fan" id="ts-fan">${hand.map(id=>cardButton(id,usable.has(id),id===6 ? (v.chinaUp?'中国牌':'背面朝上'):'')).join('') ||
       '<span class="ts-none">暂无手牌</span>'}</div>
   </section>`
@@ -72,43 +71,60 @@ function hand(room, usable) {
 function actionBtn(o,index,confirm=false) {
   return tag(esc(o.label),`data-${confirm?'commit':'select'}="${index}"`,'ts-option')
 }
+const opNames = {influence:'放置影响力',coup:'政变',realign:'调整阵营'}
 function promptBox(room, usable, targets, options) {
   const v = room.view, done = room.status !== 'playing'
   const result = room.result
+  const mine=options.some(o=>!String(o.value).startsWith('cancel:'))
   const header = result ? result.winner==null?'和局':result.winner===room.seat?'你赢了':'对手获胜' : room.status==='expired'?'房间已关闭' :
-    options.some(o=>!String(o.value).startsWith('cancel:')) ? '轮到你了' : '等待对手'
-  const current = cards[v.current]
+    mine ? '轮到你了' : '等待对手'
+  const current = cards[v.current] || cards[v.retract]
   const otherCards=[...usable].filter(id=>!v.hand.includes(id)&&!(id===6&&v.china===room.seat))
-  const retract=!done&&v.retract?tag('收回《'+esc(cards[v.retract].name)+'》','data-retract','ts-retract'):''
-  const undo=!done&&v.undo?tag(esc(v.undo),'data-undo','ts-retract'):''
-  const extra = options.map((o,i)=>!o.country && !o.card?actionBtn(o,i):'').join('')
-  const flags = activeCards(v)
-  const mini = [
+  const action = options.map((o,i)=>{
+    if(o.card||o.country)return ''
+    const minor=o.value==='back'||o.value==='stop'
+    return tag(esc(o.label),`data-select="${i}"`,minor?'ts-secondary':'ts-option')
+  }).join('')
+  const power=mine&&v.opsPower!=null
+  const status=!power ? v.prompt : !v.mode ? '请选择行动方式' : v.prompt.replace(/ · 剩余 \d+ 点/,'')
+  const msg=esc(result?.reason || (done?'超过 48 小时未完成，房间已关闭。':status))
+  return `<section class="ts-prompt ${done?'ts-complete':''}" aria-label="当前操作">
+    <div class="ts-turn-info" aria-live="polite">
+      <b>${header}</b>
+      ${!done && current ? tag(esc(current.name),`data-card="${current.id}"`,'ts-current'):''}
+      ${power ? `<strong>${Math.max(0,v.opsPower-v.opsUsed)} / ${v.opsPower} 行动点</strong>`:''}
+      <span>${msg}</span>
+    </div>
+    <div class="ts-dock-tools">
+      ${v.resolving?.eventResult&&v.resolving.actor===room.seat ? tag('事件结算','data-replay-event'):''}
+      ${targets.length ? tag('目标 '+targets.length,'data-info="targets"'):''}
+      ${tag('手牌 '+v.hand.length,'data-fold="hand" aria-controls="ts-fan" title="展开或收起手牌"')}
+      ${tag('记录','data-info="logs"','ts-compact-tool')}
+      ${tag('牌局','data-info="piles"','ts-compact-tool')}
+      ${tag(icon('layers'),'data-toggle-side aria-label="展开或收起信息栏" title="展开或收起信息栏"')}
+    </div>
+    ${(action||v.retract||v.undo||otherCards.length)?`<div class="ts-commands">
+      ${!done&&v.retract?`<small>${v.selectingHeadline?'头条尚未揭晓':'仅你可见'}</small>${tag('收回手牌','data-retract','ts-secondary')}`:''}
+      ${!done&&v.undo?tag(esc(v.undo),'data-undo','ts-secondary'):''}
+      ${otherCards.map(id=>tag(esc(cards[id].name),`data-card="${id}"`,'ts-option')).join('')}
+      ${action}
+    </div>`:''}
+  </section>`
+}
+function intelligence(v) {
+  const flags=activeCards(v)
+  return [
     [v.enemyHand,v.enemySnapshot?'事件时的对手手牌':'对手手牌'],[v.peek,'查看牌面'],[v.headlines?.filter(Boolean),'头条'],[flags,'生效中']
   ].map(([arr,label])=>arr?.length ? `<div class="ts-special"><span>${label}</span>${listCards(arr,arr===flags?v.flags:null)}</div>`:'').join('')
-  return `<div class="ts-prompt ${done?'ts-complete':''}">
-      <div class="ts-now"><b>${header}</b>${!done && current ? tag(esc(current.name),`data-card="${current.id}"`,'ts-current'):''}</div>
-      <p aria-live="polite">${esc(result?.reason || (done?'超过 48 小时未完成，房间已关闭。':v.prompt))}</p>
-      ${retract?`<div class="ts-private"><small>${v.selectingHeadline?'头条尚未揭晓':'仅你可见 · 待完成选择'}</small>${retract}</div>`:''}
-      ${undo}
-      ${extra ? `<div class="ts-opts">${extra}</div>` : ''}
-      ${otherCards.length ? `<div class="ts-candidates">
-        ${otherCards.map(id => tag(esc(cards[id].name),`data-card="${id}"`,'ts-f'+cards[id].side)).join('')}
-      </div>` : ''}
-      ${mini}
-      ${targets.length ? `<details class="ts-target-list" ${targets.length<5?'open':''}><summary>可选地区 · ${targets.length}</summary><div class="ts-candidates ts-targets">
-        ${targets.map(id => tag(esc(id==='china'?'中国内战':countries[id].name),`data-country="${id}"`)).join('')}
-      </div></details>` : ''}
-    </div>`
 }
 
 function history(room,full=false) {
   const logs = [...room.logs].reverse()
   return `<ol class="ts-logs">${(full?logs:logs.slice(0,14)).map((line,i)=>`<li><small>${logs.length-i}</small><span>${linkCards(line)}</span></li>`).join('') || '<li>对局开始</li>'}</ol>`
 }
-function sidebar(room,usable,targets,options) {
+function sidebar(room,targets) {
   return `<aside class="ts-sidebar">
-    ${promptBox(room,usable,targets,options)}
+    <div class="ts-intelligence">${intelligence(room.view)}</div>
     <div class="ts-navigation">
       ${navigatorMap(room.view,targets)}
       <div class="ts-inspect">
@@ -119,6 +135,37 @@ function sidebar(room,usable,targets,options) {
     ${room.view.receipts?.length?tag('上次结算','data-replay','ts-replay'):''}
     ${history(room)}
   </aside>`
+}
+
+// Keep "event first" separate: the event can change the legal targets.
+function cardActions(id,options,v) {
+  const choices=options.map((o,i)=>({...o,i})).filter(o=>Number(o.card)===id)
+  const power=v.handOps[id]??cards[id].ops
+  return choices.map(o=>{
+    if (!o.operations?.length) {
+      if(o.value==='before:'+id) return tag('先结算对方事件，再选行动',`data-commit="${o.i}"`,'ts-option')
+      return actionBtn(o,o.i,true)
+    }
+    const after=o.value==='after:'+id
+    const caption=after?'先用 '+power+' 行动点，再结算对方事件':'使用 '+power+' 行动点'
+    const buttons=Object.entries(opNames).map(([key,label])=>{
+      const attrs=o.operations.includes(key) ? `data-commit="${o.i}" data-operation="${key}"` :
+        'disabled title="当前没有合法目标"'
+      return tag(label,attrs,'ts-option')
+    })
+    return `<div class="ts-play-ops"><b>${caption}</b>${buttons.join('')}</div>`
+  }).join('')
+}
+
+function coupOutlook(option,id,v){
+  const c=option?.coupPreview
+  if(!c)return ''
+  const threshold=2*countries[id].stability+1-c.power-c.modifier
+  const odds=Math.min(6,Math.max(0,7-threshold))
+  const chance=odds===6?'必定生效':odds===0?'无法改变影响力':'掷出 '+threshold+' 以上生效（'+odds+'/6）'
+  const mod=c.modifier ? ' · 修正 '+(c.modifier>0?'+':'')+c.modifier : ''
+  const def=c.defconDrop?'DEFCON '+v.defcon+' → '+(v.defcon-1):'DEFCON 不变'
+  return `<p class="ts-coup-outlook">政变 · ${c.power} 点${mod} · ${def}<br>${c.fatal?'<strong>警告：此次政变将导致落败</strong>':chance}</p>`
 }
 
 function detailsCard(id,v) {
@@ -140,7 +187,6 @@ function detailsCard(id,v) {
 }
 
 function piles(v) {
-  const flags = activeCards(v)
   return `<h2>牌库与进度</h2>
     <p>抽牌堆 ${v.deckCount} 张　${v.china==null?'中国内战 · 苏联已投入 '+v.chinaPoints+' / 3 点':'中国牌归'+sides[v.china]+'，'+(v.chinaUp?'正面':'背面')+'朝上'}。</p>
     <table class="ts-progress"><thead><tr><th>阵营</th><th>手牌</th><th>军事行动</th><th>太空竞赛</th></tr></thead>
@@ -157,7 +203,7 @@ function piles(v) {
         `<tr><td>${i+1}</td><td>${[2,2,2,2,3,3,3,4][i]}+</td><td>1–${[3,4,3,4,3,4,3,2][i]}</td><td>${gain}</td></tr>`).join('')}</tbody></table>
       <p>先到第 8 格还能选择额外行动轮。先到者得到的特殊能力在对手追上时失效。</p>
     </details>
-    <h3>生效事件</h3>${listCards(flags,v.flags)}
+    ${intelligence(v) || '<p>暂无生效事件</p>'}
     <h3>弃牌堆 · ${v.discard.length}</h3>${listCards([...v.discard].reverse())}
     <h3>已移出 · ${v.removed.length}</h3>${listCards([...v.removed].reverse())}
     <details><summary>全部卡牌</summary>${listCards(Object.keys(cards).filter(k=>v.optional!==false||+k<=103))}</details>`
@@ -174,12 +220,13 @@ export const rulesHTML = `<p><b>目标</b>　先取得 20 点净胜利点，或�
   <p><b>计分</b>　至少控制一个国家才有存在。支配需要控制更多国家、更多战场国，并控制至少一个普通国家。控制区域需要控制全部战场国和更多国家。每控制一个战场国、每控制一个与对方本土相邻的国家，通常各另得 1 分。</p>`
 
 const guide = `<h2>地图与规则速查</h2>${legend()}<p>从全图点击一个地区即可放大。继续点击其他地区可多选，再点一次取消。「全部」恢复全图。可拖动、滚轮或双指缩放，地图较小时轻点即可放大。桌面小地图的白框是当前视野，金色点是可选国家。</p><p>点击「房间」展开大厅与规则，点击「太空」查看竞赛轨道。手牌可随时展开或收起。欧洲和亚洲可整组选取，也可单独切换子区。芬兰、奥地利同时属于东欧和西欧。点击「区域计分」或胜利点查看计分明细。金色边框代表可选国家，右上角数字为稳定度，红底白字表示战场国。下方红色为苏联影响力，蓝色为美国影响力，实心色块代表控制。</p>
-  <p>点击国家或手牌查看详情，再选择操作。每次操作都会保存。出牌后若仍在做私人选择，可收回手牌。掷骰、查看隐藏信息、交给对方响应或完成出牌后锁定。卡牌说明与一般规则冲突时，以卡牌说明为准。</p>${rulesHTML}`
+  <p>点击手牌直接选择行动，再点地图上的国家操作。若先结算对方事件，先阅读中央的事件结果，确认后在地图下方选择行动。每次操作都会保存。出牌后若仍在做私人选择，可收回手牌。掷骰、查看隐藏信息、交给对方响应或完成出牌后锁定。卡牌说明与一般规则冲突时，以卡牌说明为准。</p>${rulesHTML}`
 
 let state = null
 export function disposeTable() {
   clearTimeout(state?.flashTimer)
   state?.observer?.disconnect()
+  state?.clearPanel?.()
   state?.dialog?.close()
   state = null
 }
@@ -196,6 +243,7 @@ export function renderTable(root,room,send) {
     local.dialog.dataset.headline && Number(local.dialog.dataset.headline)
   clearTimeout(local.flashTimer)
   local.observer?.disconnect()
+  local.clearPanel?.()
   local.dialog?.close()
   const v = room.view
   const options = room.status==='playing' ? v.options : []
@@ -206,8 +254,11 @@ export function renderTable(root,room,send) {
   next.innerHTML = `
     ${tracks(room)}
     ${mapBoard(v,targets)}
-    ${sidebar(room,usable,targets,options)}
-    ${hand(room,usable)}
+    ${sidebar(room,targets)}
+    <div class="ts-dock">
+      ${promptBox(room,usable,targets,options)}
+      ${hand(room,usable)}
+    </div>
     <dialog class="ts-modal" aria-label="对局详情"></dialog>`
   root.replaceChildren(next)
   const dialog = next.querySelector('dialog')
@@ -219,7 +270,15 @@ export function renderTable(root,room,send) {
   // Restore each player's layout after a server update. The room bar is
   // owned by the lobby shell, while the race and hand live on the table.
   const foldTargets = {room:document.getElementById('ts-room-bar'), race:next.querySelector('#ts-race'), hand:fan}
-  const mapStep = targets.length>0 && !v.hand.some(id=>usable.has(id)) && !(v.china===room.seat && usable.has(6))
+  const toggleSide=next.querySelector('[data-toggle-side]')
+  function setSide(hidden) {
+    local.hideSide=hidden
+    next.classList.toggle('ts-hide-side',hidden)
+    toggleSide.setAttribute('aria-expanded',String(!hidden))
+  }
+  setSide(!!local.hideSide)
+  toggleSide.onclick=()=>setSide(!local.hideSide)
+  const mapStep = (targets.length>0 || (v.opsPower!=null && options.length>0)) && !v.hand.some(id=>usable.has(id)) && !(v.china===room.seat && usable.has(6))
   if (local.mapStep!==mapStep) {
     local.hand = !mapStep
     local.mapStep = mapStep
@@ -238,9 +297,42 @@ export function renderTable(root,room,send) {
   }
   fan.onscroll = () => { if (!fan.hidden) local.scroll=fan.scrollLeft }
   const hideHover=handPreview(next,dialog,id=>detailsCard(id,v))
-  function modal(content,entries='') {
+  // Card menus are non-modal, so another card can be picked in one click.
+  // Dice rolls and settlement confirmations stay in modal dialogs.
+  function clearPanel(){
+    next.querySelector('.ts-picked')?.classList.remove('ts-picked')
+    dialog.classList.remove('ts-hand-menu','ts-country-menu')
+    dialog.removeAttribute('style')
+    window.removeEventListener('resize',positionPanel)
+    fan.removeEventListener('scroll',positionPanel)
+    anchor=null
+  }
+  let anchor=null
+  local.clearPanel=clearPanel
+  function positionPanel(){
+    if(!anchor||!dialog.open)return
+    const box=anchor.getBoundingClientRect(),w=window.innerWidth,h=window.innerHeight
+    const card=dialog.classList.contains('ts-hand-menu')
+    const compact=w<740 || h<550
+    const width=dialog.offsetWidth
+    const topLimit=card && h>=550 ? box.top-8 : h-8
+    dialog.style.maxHeight=Math.max(150,topLimit-8)+'px'
+    const height=dialog.offsetHeight
+    let x=box.left+(box.width-width)/2, y=topLimit-height
+    if(card && h<550 && box.top>=height+16)y=box.top-height-8
+    if(!card && !compact){
+      x=box.right+12+width<=w-8 ? box.right+12 : box.left-width-12
+      y=box.top+(box.height-height)/2
+    }
+    if(compact)x=(w-width)/2
+    dialog.style.left=Math.max(8,Math.min(w-width-8,x))+'px'
+    dialog.style.top=Math.max(8,Math.min(h-height-8,y))+'px'
+  }
+  function modal(content,entries='',source=null,kind=''){
     hideHover()
     next.querySelector('.ts-flash')?.remove()
+    if(dialog.open && anchor)dialog.close()
+    clearPanel()
     delete dialog.dataset.headline
     dialog.innerHTML = `<div class="ts-dialogInner">
         ${tag(icon('close'),'aria-label="关闭" data-dismiss autofocus','ts-dismiss')}
@@ -248,23 +340,62 @@ export function renderTable(root,room,send) {
         ${entries ? `<p class="ts-query">${esc(v.prompt)}</p><div class="ts-opts">${entries}</div>` : ''}
         <p class="ts-error" role="alert" hidden></p>
       </div>`
-    if (!dialog.open) dialog.showModal()
-    dialog.scrollTop = 0
+    if(source){
+      anchor=source
+      dialog.classList.add(kind)
+      if(kind==='ts-hand-menu')source.classList.add('ts-picked')
+      window.addEventListener('resize',positionPanel)
+      fan.addEventListener('scroll',positionPanel)
+    }
+    if(!dialog.open){
+      if(kind==='ts-hand-menu'&&dialog.show)dialog.show()
+      else dialog.showModal()
+    }
+    dialog.scrollTop=0
+    positionPanel()
   }
+  dialog.onclose=()=>{if(!dialog.open)clearPanel()}
+  next.addEventListener('click',e=>{
+    if(!dialog.open||!dialog.classList.contains('ts-hand-menu')||dialog.contains(e.target))return
+    if(dialog.hasAttribute('aria-busy')){e.stopPropagation();return}
+    const other=e.target.closest('.ts-fan [data-card]')
+    const same=other===anchor
+    dialog.close()
+    clearPanel()
+    if(!other||same)e.stopPropagation()
+  },true)
+  next.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && dialog.open && dialog.classList.contains('ts-hand-menu') && !dialog.hasAttribute('aria-busy')){
+      dialog.close()
+      clearPanel()
+    }
+  })
   const actions = matches => options.map((o,i)=>matches(o)?actionBtn(o,i,true):'').join('')
-  function openCountry(id) {
+  function openCountry(id,source=null) {
+    const target=source||next.querySelector('[data-place="'+id+'"]')
+    const info=detailsCountry(v,id)
     const index=options.findIndex(o=>o.country===id)
     const a=options[index]?.allocation
-    if(!a||a.max<2)return modal(detailsCountry(v,id),actions(o=>o.country===id))
+    if(!a||a.max<2) {
+      const o=options[index]
+      let entries=actions(opt=>opt.country===id)
+      if(o?.coupPreview)entries=actionBtn({...o,label:'掷骰政变 · '+countries[id].name},index,true)
+      else if(a?.max===1){
+        const end=Math.max(0,a.start+a.delta)
+        const price=a.costs?' · 花费 '+a.costs[0]+' 行动点':''
+        entries=actionBtn({...o,label:sides[a.seat]+'影响力 '+a.start+' → '+end+price},index,true)
+      }else if(o&&o.label===countries[id]?.name)entries=actionBtn({...o,label:'选择'+o.label},index,true)
+      return modal(info+coupOutlook(o,id,v),entries,target,'ts-country-menu')
+    }
     let count=1
-    modal(detailsCountry(v,id),`<div class="ts-amount">
+    modal(info,`<div class="ts-amount">
       <div><b>${sides[a.seat]}影响力</b><small>当前 ${a.start} · 最多${a.delta<0?'移除':'增加'} ${a.max*Math.abs(a.delta)} 点</small></div>
       <output aria-live="polite"></output>
       <div class="ts-arrows">
         ${tag('▲','data-more aria-label="多分配一点"')}
         ${tag('▼','data-less aria-label="少分配一点"')}
       </div>
-    </div>${actionBtn(options[index],index,true)}`)
+    </div>${actionBtn(options[index],index,true)}`,target,'ts-country-menu')
     const less=dialog.querySelector('[data-less]'),more=dialog.querySelector('[data-more]')
     const commit=dialog.querySelector('[data-commit]')
     function update(delta){
@@ -280,17 +411,18 @@ export function renderTable(root,room,send) {
     less.onclick=()=>update(-1)
     update(0)
   }
-  function openCard(id) {
-    modal(detailsCard(id,v),actions(o=>Number(o.card)===id))
+  function openCard(id,source) {
+    const card=source?.closest('.ts-fan [data-card]') || (!source&&fan.querySelector('[data-card="'+id+'"]'))
+    modal(detailsCard(id,v),cardActions(id,options,v),card,card?'ts-hand-menu':'')
     if (v.selectingHeadline && usable.has(id)) dialog.dataset.headline = String(id)
   }
-  async function commit(value,count=1) {
+  async function commit(value,count=1,operation) {
     if(local.dialog!==dialog||dialog.hasAttribute('aria-busy')||!send)return
     dialog.setAttribute('aria-busy','true')
     const enabled=[...next.querySelectorAll('button:not(:disabled)')]
     enabled.forEach(btn=>btn.disabled=true)
     try{
-      await send({value,serial:v.serial,...(count>1?{count}:{})})
+      await send({value,serial:v.serial,...(operation?{operation}:{}),...(count>1?{count}:{})})
       dialog.close()
     }catch(error){
       if(local.dialog!==dialog)return
@@ -305,7 +437,11 @@ export function renderTable(root,room,send) {
     }
   }
   const openScores=region=>modal(scoresHTML(v,region))
-  const replay=feedback(room,local,next,dialog,modal)
+  const replay=feedback(room,local,next,dialog,modal,()=>{
+    const prompt=next.querySelector('.ts-prompt')
+    prompt.classList.add('ts-ready')
+    prompt.querySelector('.ts-commands .ts-option')?.focus({preventScroll:true})
+  })
   dialog.oncancel ??= e => {if (dialog.hasAttribute('aria-busy')) e.preventDefault()}
   next.onclick = e => {
     if (dialog.hasAttribute('aria-busy')) return
@@ -313,16 +449,19 @@ export function renderTable(root,room,send) {
     const btn = e.target.closest('button')
     if (!btn || btn.disabled) return
     const d = btn.dataset
-    if ('dismiss' in d) dialog.close()
+    if ('dismiss' in d) {dialog.close();clearPanel()}
     if (d.slide) fan.scrollBy({left:(fan.clientWidth*.8)*Number(d.slide),behavior:'smooth'})
-    if (d.country) openCountry(d.country)
-    if (d.card) openCard(+d.card)
+    if (d.country) openCountry(d.country,btn.closest('.ts-quick')?btn:null)
+    if (d.card) openCard(+d.card,btn)
     if (d.readCard) modal(detailsCard(+d.readCard,v))
     if ('replay' in d) replay(v.receipts.at(-1).number)
+    if ('replayEvent' in d) replay('event')
     if ('undo' in d) commit('undo')
     if ('retract' in d) commit('retract')
     if (d.info==='scores') openScores()
     if (d.info==='logs') modal('<h2>行动记录</h2>'+(v.receipts?.length?tag('回看上次结算','data-replay','ts-cardlink'):'')+history(room,true))
+    if (d.info==='targets') modal('<h2>可选目标 · '+targets.length+'</h2><div class="ts-candidates ts-targets">'+
+      targets.map(id=>tag(esc(id==='china'?'中国内战':countries[id].name),`data-country="${id}"`)).join('')+'</div>')
     if (d.info==='piles') modal(piles(v))
     if (d.info==='guide') modal(guide)
     if (d.select!=null){
@@ -331,7 +470,7 @@ export function renderTable(root,room,send) {
         modal('<h2>确认选择</h2>',actionBtn(o,+d.select,true))
       else commit(o.value)
     }
-    if (d.commit!=null) commit(options[+d.commit].value,Number(d.count||1))
+    if (d.commit!=null) commit(options[+d.commit].value,Number(d.count||1),d.operation)
   }
   wireMap(next,local,targets,openCountry,openScores)
   if (!dialog.open && v.selectingHeadline && usable.has(pendingCard)) openCard(pendingCard)

@@ -23,23 +23,40 @@ function cardFace(c){
     <p>${escape(c.text)}</p></section>`
 }
 
-function reportHTML(room,r){
-  const turn=r.kind==='turn'
-  const title=turn?'第 '+r.turn+' 回合结算':
+function eventChoices(choices=[]){
+  const groups=[]
+  for(const {seat,name,branch} of choices){
+    if(branch||groups.at(-1)?.branch||groups.at(-1)?.seat!==seat)groups.push({seat,branch,places:new Set()})
+    groups.at(-1).places.add(name)
+  }
+  return groups.map(({seat,places})=>
+    `<div class="ts-stage-choice ts-f${seat}">${names[seat]}选择了 <b>${escape([...places].join('、'))}</b></div>`
+  ).join('')
+}
+
+function reportHTML(room,r,actionOnly=false){
+  const turn=r.kind==='turn',event=r.kind==='event'
+  const title=event?names[r.actor]+'事件结算':turn?'第 '+r.turn+' 回合结算':
     names[r.actor]+(r.kind==='headline'?' · 头条结算':' · 行动 '+r.ar+' 结算')
-  const mode=({score:'区域计分',event:'执行事件',before:'对方事件先行',after:'行动点先行',ops:'使用行动点，未执行牌面事件',space:'太空竞赛，未执行牌面事件',trap:'弃牌脱困'})[r.mode]
+  const mode=actionOnly?'《'+cards[r.card].name+'》 · 行动点结算':
+    ({score:'区域计分',event:'执行事件',before:'对方事件先行',after:'行动点先行',ops:'使用行动点，未执行牌面事件',space:'太空竞赛，未执行牌面事件',trap:'弃牌脱困'})[r.mode]
+  // Only the automatic end-of-action display can omit an acknowledged
+  // event. Replaying the original receipt always shows the entire action.
+  const start=actionOnly?{from:r.eventResult.until,vp:r.eventResult.afterVP,defcon:r.eventResult.afterDefcon}:r
   const changes=[]
-  if(turn||r.vp!==r.afterVP)changes.push(standing(r.vp)+' → '+standing(r.afterVP))
-  if(r.defcon!==r.afterDefcon)changes.push('DEFCON '+r.defcon+' → '+r.afterDefcon)
+  if(turn||start.vp!==r.afterVP)changes.push(standing(start.vp)+' → '+standing(r.afterVP))
+  if(start.defcon!==r.afterDefcon)changes.push('DEFCON '+start.defcon+' → '+r.afterDefcon)
   if(turn)changes.push(...names.map((name,p)=>name+'军事行动 '+r.mil[p]+' / '+r.defcon+
     (r.mil[p]<r.defcon?'　−'+(r.defcon-r.mil[p])+' VP':'　达标')))
-  const entries=room.logs.slice(r.from,r.until).filter(line=>!/^结算《/.test(line))
+  const entries=room.logs.slice(start.from,r.until).filter(line=>!/^结算《/.test(line))
+  if(event&&!entries.length&&!changes.length)entries.push('事件已处理，当前没有数值变化。')
   const dice=/(政变结果|掷骰|掷出|调整阵营|政变 ·|战争 ·|掷出|峰会 ·|奥运会 ·)/
-  const final=room.result&&r.number===room.view.receipts.at(-1)?.number
-  return `<div class="ts-receipt">
+  const final=!event&&room.result&&r.number===room.view.receipts.at(-1)?.number
+  return `<div class="ts-receipt${event?' ts-event-receipt':''}">
     <h2>${title}</h2>
-    ${mode?'<p class="ts-how">'+mode+'</p>':''}
-    ${cardFace(cards[r.card])}
+    ${mode?'<p class="ts-how">'+escape(mode)+'</p>':''}
+    ${event&&room.view.retract?'<small>仅你可见，仍可收回手牌</small>':''}
+    ${actionOnly?'':cardFace(cards[r.card])+eventChoices(event?r.choices:r.eventResult?.choices)}
     ${changes.length?`<div class="ts-result-stats">${changes.map(str=>`<b>${escape(str)}</b>`).join('')}</div>`:''}
     <div class="ts-report-lines">${entries.map(line=>`<div class="${dice.test(line)?'ts-roll-line':''}">${escape(line)}</div>`).join('')}</div>
     ${final?`<h3>${room.result.winner==null?'平局':room.result.winner===room.seat?'你赢了':'对手获胜'} · ${escape(room.result.reason)}</h3>`:''}
@@ -49,11 +66,17 @@ function reportHTML(room,r){
 
 // Confirmations are private to this seat and device. They do not hold the
 // other player hostage if someone leaves a tab open or closes the browser.
-export function feedback(room,local,shell,dialog,modal){
+export function feedback(room,local,shell,dialog,modal,onReady){
   const v=room.view,all=v.receipts||[]
   const key='ts-read:'+local.key+':'+(room.createdAt||'')
+  const eventKey=key+':event'
+  // The card may be withdrawn and played again with identical public logs.
+  // Its original play serial, not the current decision serial, identifies it.
+  const eventId=r=>String(r.serial??r.from)
+  const stage=v.resolving?.eventResult
   if(local.read==null){
     try{local.read=Number(localStorage.getItem(key))||0}catch{local.read=0}
+    try{local.eventRead=localStorage.getItem(eventKey)}catch{}
     if(!local.read && all.length>3)local.read=all.at(-1).number-1
   }
   function confirm(r){
@@ -63,9 +86,10 @@ export function feedback(room,local,shell,dialog,modal){
   function live(){
     const r=v.resolving
     if(!r||!r.card||v.retract||room.status!=='playing'||dialog.open)return
-    const latest=room.logs.slice(r.from)
+    const latest=room.logs.slice(stage?.until??r.from)
     const roll=latest.findLastIndex(line=>/调整阵营 ·|政变 · |掷骰|掷出/.test(line))
-    const token=r.from+'-'+r.card+'-'+roll
+    if(stage&&roll<0)return
+    const token=(stage?.until??r.from)+'-'+r.card+'-'+roll
     if(local.flash===token)return
     local.flash=token
     const notice=document.createElement('div')
@@ -76,27 +100,42 @@ export function feedback(room,local,shell,dialog,modal){
     shell.append(notice)
     local.flashTimer=setTimeout(()=>notice.remove(),4200)
   }
-  function next(){
-    const pending=all.filter(r=>r.number>local.read)
-    const r=pending[0]
-    if(!r){live();return}
-    const label=pending.length>1?'确认，查看下一项（剩余 '+(pending.length-1)+'）':r.kind==='turn'&&!room.result?'确认，进入下一回合':'确认'
-    modal(reportHTML(room,r)+`<button class="ts-ack" type="button" data-ack>${label}</button>`)
-    const ack=dialog.querySelector('[data-ack]')
+  function review(html,label,done,event=false){
+    modal(html+`<button class="ts-ack" type="button" data-ack${event?' data-event-ack':''}>${label}</button>`)
     const accept=()=>{
       if(!dialog.open)return
-      confirm(r)
       dialog.close()
       dialog.oncancel=null
-      next()
+      done()
     }
+    const ack=dialog.querySelector('[data-ack]')
     ack.onclick=accept
     dialog.querySelector('[data-dismiss]').onclick=e=>{e.stopPropagation();accept()}
     dialog.oncancel=e=>{e.preventDefault();accept()}
     dialog.scrollTop=0
   }
+  function next(){
+    const pending=all.filter(r=>r.number>local.read)
+    const r=pending[0]
+    if(r){
+      const label=pending.length>1?'确认，查看下一项（剩余 '+(pending.length-1)+'）':r.kind==='turn'&&!room.result?'确认，进入下一回合':'确认'
+      const actionOnly=r.eventResult&&local.eventRead===eventId(r.eventResult)
+      return review(reportHTML(room,r,actionOnly),label,()=>{confirm(r);next()})
+    }
+    if(stage&&room.status==='playing'&&v.resolving.actor===room.seat&&local.eventRead!==eventId(stage)){
+      shell.classList.add('ts-reviewing-event')
+      return review(reportHTML(room,{...stage,kind:'event'}),'知道了，继续行动',()=>{
+        local.eventRead=eventId(stage)
+        try{localStorage.setItem(eventKey,local.eventRead)}catch{}
+        shell.classList.remove('ts-reviewing-event')
+        onReady?.()
+      },true)
+    }
+    live()
+  }
   next()
   return n=>{
+    if(n==='event'&&stage)return modal(reportHTML(room,{...stage,kind:'event'}))
     const r=all.find(r=>r.number===n)
     if(r)modal(reportHTML(room,r))
   }

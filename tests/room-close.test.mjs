@@ -201,3 +201,41 @@ test('API · 私人出牌与影响力预分配不改变对方所见版本、记�
   assert.deepEqual(other.logs,closed.logs)
   assert.equal(other.view.retract,null)
 })
+
+test('API · 双方从私人选牌过渡到公开事件，重新进入房间能继续花费行动点',async t=>{
+  const {db,a,b,room}=await fixture(t)
+  const key=await room('twilight',{hostSeat:0})
+  const id=key.slice(6)
+  const s=JSON.parse(db.prepare('SELECT state FROM rooms WHERE id=?').get(id).state)
+  s.hands=[[8,7,22],[18,20,25]]
+  db.prepare('UPDATE rooms SET state=? WHERE id=?').run(JSON.stringify(s),id)
+  const get=async client=>(await client(key)).room
+  const act=async (client,value,extra={})=>{
+    const action={serial:(await get(client)).view.serial,value,...extra}
+    return (await client(key+'/play',{action})).room
+  }
+  await act(a,'romania')
+  await act(a,'poland',{count:5})
+  await act(b,'italy',{count:7})
+  await act(a,8)
+  await act(b,18)
+  const before=await get(b)
+  await act(a,'after:22',{operation:'influence'})
+  assert.deepEqual(await get(b),before)
+  await act(a,'retract')
+  const waiting=await act(a,'before:22')
+  assert.equal(waiting.view.retract,null)
+  assert.equal(waiting.view.options.length,0)
+  assert.ok((await get(b)).view.options.some(o=>o.country==='romania'))
+  await act(b,'romania')
+  const mine=await get(a)
+  const stage=mine.view.resolving.eventResult
+  assert.equal(stage.choices[0].name,'罗马尼亚')
+  assert.equal(mine.logs[stage.until-1],'罗马尼亚 · 美国影响力 0 → 1')
+  assert.equal(mine.view.opsPower,2)
+  await act(a,'influence')
+  await act(a,'poland',{count:2})
+  const end=await get(b)
+  assert.equal(end.view.inf.poland[0],7)
+  assert.deepEqual(end.view.receipts.at(-1).eventResult,stage)
+})

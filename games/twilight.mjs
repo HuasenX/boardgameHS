@@ -63,6 +63,10 @@ function ops(s,p,id,base=cards[id].ops){
 }
 // Free coups granted by events (#47, #96) still lower DEFCON under #41.
 const nuclear=(s,p,id,opts)=>C[id].bg&&(opts.noMil||p!==1||!s.flags[41])
+function coupModifier(s,p,id){
+  const f=s.flags
+  return (['sa','ca'].includes(C[id].region)&&f[69]!=null?(f[69]===p?1:-1):0)-Number(!!f[43])
+}
 function allowed(s,p,id,mode,opts={}){
   const c=C[id],f=s.flags
   if(!c||!s.inf[id][1-p]||opts.targets&&!opts.targets.includes(id))return false
@@ -153,7 +157,7 @@ function helpers(s,job){
       if(f[40]===p){h.win(1-p,'古巴导弹危机期间尝试政变');return 0}
       const before=[...s.inf[id]]
       const die=h.roll()
-      const mod=(['sa','ca'].includes(C[id].region)&&f[69]!=null?(f[69]===p?1:-1):0)-Number(!!f[43])
+      const mod=coupModifier(s,p,id)
       const change=Math.max(0,die+power+mod-2*C[id].stability)
       const removed=Math.min(change,s.inf[id][1-p])
       h.log(names[p]+'在'+C[id].name+'政变 · 掷骰 '+die+'，行动 '+power+'，修正 '+mod+'，效果 '+change)
@@ -198,17 +202,32 @@ function targets(s,e,mode){
   if(mode==='influence'&&power>used&&canPlaceChina(s,p)&&!opts.targets)available.push('china')
   return available
 }
+const operationLabels={influence:'放置影响力',coup:'政变',realign:'调整阵营'}
+function legalOperations(s,e){
+  e.access??=s.access?.[e.p]??reach(s,e.p)
+  return (e.opts.modes||Object.keys(operationLabels)).filter(m=>targets(s,e,m).length)
+}
+function directOperations(s,p,o){
+  if(!o.card||!/^(ops|after):/.test(o.value)||!['action','borrow'].includes(s.queue[0]?.type))return
+  return legalOperations(s,opJob(p,ops(s,p,o.card),{},o.card))
+}
+function coupPreview(s,e,id){
+  const {p,opts}=e
+  const crisis=s.flags[40]===p
+  const defconDrop=!crisis&&nuclear(s,p,id,opts)
+  return {power:e.power+bonus(s,e,id),modifier:coupModifier(s,p,id),
+    defconDrop,fatal:crisis||(defconDrop&&s.defcon===2&&p===s.active)}
+}
 function operations(s,e,h,choice){
   const {p,opts,power}=e
   e.access??=s.access?.[p]??reach(s,p)
   if(choice==='stop'){h.log(names[p]+'结束行动点操作');return}
   if(choice==='back'){delete e.mode;choice=undefined}
   if(!e.mode&&choice===undefined){
-    const labels={influence:'放置影响力',coup:'政变',realign:'调整阵营'}
-    const modes=(opts.modes||Object.keys(labels)).filter(m=>targets(s,e,m).length)
+    const modes=legalOperations(s,e)
     if(!modes.length)return
     return h.ask(p,'选择一种方式使用 '+power+' 行动点',[
-      ...modes.map(m=>opt(m,labels[m])),opt('stop','放弃行动点')])
+      ...modes.map(m=>opt(m,operationLabels[m])),opt('stop','放弃行动点')])
   }
   if(!e.mode)e.mode=choice
   else if(choice!==undefined){
@@ -245,8 +264,8 @@ function operations(s,e,h,choice){
       return {...country(id,' · '+allocation.costs[0]+' 点'),allocation}
     }
     if(e.mode==='coup'){
-      const fatal=s.flags[40]===p||(nuclear(s,p,id,opts)&&s.defcon===2&&p===s.active)
-      return country(id,' · '+(power+bonus(s,e,id))+' 点'+(fatal?' · 将导致落败':nuclear(s,p,id,opts)?' · DEFCON −1':''))
+      const {power:strength,fatal,defconDrop}=coupPreview(s,e,id)
+      return country(id,' · '+strength+' 点'+(fatal?' · 将导致落败':defconDrop?' · DEFCON −1':''))
     }
     return country(id,' · 我方修正 '+modifier(s,p,id)+'，对方 '+modifier(s,1-p,id))
   })
@@ -354,13 +373,31 @@ function useCard(s,p,choice,h,borrowed=false){
   flower(s,p,id,h)
   const jobs=[],ev=eventJob(id,p,s.phase==='headline')
   if(mode==='before'||mode==='event'||mode==='score')jobs.push(ev)
-  if(['ops','before','after'].includes(mode))jobs.push(opJob(p,power,{},id))
+  if(['ops','before','after'].includes(mode)){
+    const next=opJob(p,power,{},id)
+    // The deferred card operations are reached only after the entire event,
+    // including any borrowed cards and free operations it may have granted.
+    if(mode==='before'&&!borrowed)next.eventStage={card:id,actor:ev.p,from:s.log.length,
+      serial:s.serial,vp:s.vp,defcon:s.defcon,choices:[]}
+    jobs.push(next)
+  }
   if(mode==='after')jobs.push(ev)
   if(mode==='ops'&&id!==6)jobs.push({type:'discard',id})
   s.queue.unshift(...jobs)
 }
 function flower(s,p,id,h){
   if(s.flags[59]&&p===1&&[11,13,24,36,102].includes(id)&&playable(s,p,id))h.vp(0,2)
+}
+function completedEvent(s,e){
+  const r=s.resolving
+  if(e?.type!=='ops'||!r||r.mode!=='before'||r.eventResult||e.id!==r.card||
+    e.p!==r.actor||e.mode||e.used)return
+  // A pre-upgrade save may already be waiting for the player to spend Ops.
+  // Use its public log slice, without guessing any private choices.
+  if(!e.eventStage&&s.queue.some(job=>job.eventStage))return
+  const stage=e.eventStage??{card:r.card,actor:cards[r.card].side,from:r.from+1,
+    serial:-r.from-1,vp:r.vp,defcon:r.defcon,choices:[]}
+  return {...stage,until:s.log.length,afterVP:s.vp,afterDefcon:s.defcon}
 }
 function resolveEvent(s,e,h,choice){
   const {id,actor}=e,c=cards[id]
@@ -497,7 +534,14 @@ function runJob(s,e,h,x,p){
     }
     case 'headline':return headline(s,e,h,x,p)
     case 'event':return resolveEvent(s,e,h,x)
-    case 'ops':return operations(s,e,h,x)
+    case 'ops':{
+      const eventResult=completedEvent(s,e)
+      if(eventResult){
+        s.resolving.eventResult=eventResult
+        delete e.eventStage
+      }
+      return operations(s,e,h,x)
+    }
     case 'discard':s.discard.push(e.id);return
     case 'borrow':
       if(x===undefined)return h.ask(e.p,'选择如何使用抽中的牌',cardModes(s,e.p,e.id))
@@ -599,7 +643,11 @@ export function view(s,p){
   if(!players.includes(p))throw Error('座位无效')
   if(s.draft&&s.draft.p!==p)return view({...committed(s),serial:s.draft.base.serial},p)
   const e=s.queue[0],choosing=e?.type==='headline',w=s.wait
+  const eventResult=completedEvent(s,e)
   const options=optionsFor(s,p).map(o=>{
+    const operations=directOperations(s,p,o)
+    if(operations)return {...o,operations}
+    if(o.country&&e.type==='ops'&&e.mode==='coup')return {...o,coupPreview:coupPreview(s,e,o.country)}
     const allocation=offer(s,e,o)
     return allocation?{...o,allocation}:o
   })
@@ -617,7 +665,9 @@ export function view(s,p){
   return structuredClone({
     retract:canRecallHeadline(s,p)?s.headlines[p]:s.draft?.p===p?s.draft.card:null,
     civilWar:!!s.civilWar,chinaPoints:s.chinaPoints??0,
-    receipts:s.receipts??[],resolving:s.resolving??null,undo:s.undo?.p===p?s.undo.label:null,
+    receipts:s.receipts??[],resolving:eventResult?{...s.resolving,eventResult}:s.resolving??null,
+    opsPower:e?.type==='ops'?e.power:null,opsUsed:e?.type==='ops'?e.used:null,
+    undo:s.undo?.p===p?s.undo.label:null,
     roundLimits:players.map(seat=>roundLimit(s,seat)),
     optional:s.optional,serial:s.serial,turn:s.turn,ar:s.ar,phase:s.phase,active:s.active,inf:s.inf,vp:s.vp,
     defcon:s.defcon,space:s.space,spaceAttempts:s.spaceAttempts,mil:s.mil,china:s.china,chinaUp:s.chinaUp,
@@ -634,6 +684,7 @@ export function play(state,p,action){
   const interrupt=state.draft&&state.draft.p!==p&&action?.serial===state.draft.base.serial
   if(!action||action.serial!==state.serial&&!simultaneous&&!interrupt)throw Error('局面已更新，请重新选择')
   const x=action.value
+  if(action.operation!==undefined&&(typeof x!=='string'||!/^(ops|after):/.test(x)))throw Error('无效的行动方式')
   if(x==='retract'&&canRecallHeadline(state,p)&&action.serial===state.serial){
     const restored=structuredClone(state)
     restored.hands[p].splice(restored.headlineIndex??restored.hands[p].length,0,state.headlines[p])
@@ -658,11 +709,13 @@ export function play(state,p,action){
   if(!Number.isInteger(count)||count<1||count>7)throw Error('无效的分配数量')
   if(x==='undo'&&count===1&&state.undo?.p===p){
     const restored=structuredClone(state)
+    if(restored.undo.eventChoice)restored.queue.find(job=>job.eventStage).eventStage.choices.pop()
     restorePlacement(restored,p)
     restored.serial++
     return restored
   }
   if(!selected)throw Error('无效的选择或尚未轮到你')
+  if(action.operation!==undefined&&!directOperations(state,p,selected)?.includes(action.operation))throw Error('无效的行动方式')
   const job=state.queue[0]
   if(count>1&&!(offer(state,job,selected)?.max>=count))throw Error('分配数量超出规则允许范围')
   const s=structuredClone(state)
@@ -686,12 +739,26 @@ export function play(state,p,action){
   }else{
     const stage=s.queue[0]
     const placing=stage.placing
+    // Only record public targets and explicit public event branches. Labels
+    // on other decisions may identify cards that are still face down.
+    const stageResult=s.queue.find(job=>job.eventStage)?.eventStage
+    const pending=selected.country&&stageResult
+    if(pending)pending.choices.push({seat:p,country:x,name:x==='china'?'中国内战':C[x].name,count})
+    else if(stageResult&&stage.type==='event'&&[16,53,94].includes(stage.id)&&!selected.card)
+      stageResult.choices.push({seat:p,branch:true,name:selected.label})
     for(let i=0;i<count;i++){
       if(i&&(s.queue[0]!==stage||stage.placing!==placing||s.wait?.seat!==p||
         !optionsFor(s,p).some(o=>o.country===x)))throw Error('本次分配已结束')
       advance(s,x,p)
     }
+    if(action.operation!==undefined&&!s.result){
+      const op=s.queue[0]
+      if(op.type!=='ops'||op.p!==p||op.id!==selected.card||op.mode||s.wait?.seat!==p||
+        !s.wait.options.some(o=>o.value===action.operation))throw Error('当前无法使用该行动方式')
+      advance(s,action.operation,p)
+    }
     rememberPlacement(state,s,p,selected,count)
+    if(s.undo&&pending)s.undo.eventChoice=true
   }
   if(s.draft&&(s.result||s.wait?.seat!==p||s.active!==p||s.phase!=='action'||
     s.turn!==s.draft.base.turn||s.ar!==s.draft.base.ar||!s.resolving))delete s.draft
