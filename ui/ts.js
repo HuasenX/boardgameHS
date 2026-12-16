@@ -85,6 +85,10 @@ function promptBox(room, usable, targets, options) {
     const minor=o.value==='back'||o.value==='stop'
     return tag(esc(o.label),`data-select="${i}"`,minor?'ts-secondary':'ts-option')
   }).join('')
+  const commands=action||v.retract||otherCards.length
+  // Keep the map stationary when the first deployment unlocks Undo.
+  const undo=!done&&v.undo ? tag(esc(v.undo).replace(/^撤回(.+)$/,'撤回<span>$1</span>'),
+    'data-undo aria-label="'+esc(v.undo)+'" title="'+esc(v.undo)+'"','ts-secondary') : ''
   const power=mine&&v.opsPower!=null
   const status=!power ? v.prompt : !v.mode ? '请选择行动方式' : v.prompt.replace(/ · 剩余 \d+ 点/,'')
   const msg=esc(result?.reason || (done?'超过 48 小时未完成，房间已关闭。':status))
@@ -101,11 +105,12 @@ function promptBox(room, usable, targets, options) {
       ${tag('手牌 '+v.hand.length,'data-fold="hand" aria-controls="ts-fan" title="展开或收起手牌"')}
       ${tag('记录','data-info="logs"','ts-compact-tool')}
       ${tag('牌局','data-info="piles"','ts-compact-tool')}
+      ${!commands?undo:''}
       ${tag(icon('layers'),'data-toggle-side aria-label="展开或收起信息栏" title="展开或收起信息栏"')}
     </div>
-    ${(action||v.retract||v.undo||otherCards.length)?`<div class="ts-commands">
+    ${commands?`<div class="ts-commands">
       ${!done&&v.retract?`<small>${v.selectingHeadline?'头条尚未揭晓':'仅你可见'}</small>${tag('收回手牌','data-retract','ts-secondary')}`:''}
-      ${!done&&v.undo?tag(esc(v.undo),'data-undo','ts-secondary'):''}
+      ${undo}
       ${otherCards.map(id=>tag(esc(cards[id].name),`data-card="${id}"`,'ts-option')).join('')}
       ${action}
     </div>`:''}
@@ -219,13 +224,13 @@ export const rulesHTML = `<p><b>目标</b>　先取得 20 点净胜利点，或�
   <p><b>DEFCON</b>　降至 4 时，欧洲禁止政变与调整阵营。降至 3 时再禁止亚洲，降至 2 时再禁止中东。回合结束时军事行动低于 DEFCON 的一方按差额扣分。</p>
   <p><b>计分</b>　至少控制一个国家才有存在。支配需要控制更多国家、更多战场国，并控制至少一个普通国家。控制区域需要控制全部战场国和更多国家。每控制一个战场国、每控制一个与对方本土相邻的国家，通常各另得 1 分。</p>`
 
-const guide = `<h2>地图与规则速查</h2>${legend()}<p>从全图点击一个地区即可放大。继续点击其他地区可多选，再点一次取消。「全部」恢复全图。可拖动、滚轮或双指缩放，地图较小时轻点即可放大。桌面小地图的白框是当前视野，金色点是可选国家。</p><p>点击「房间」展开大厅与规则，点击「太空」查看竞赛轨道。手牌可随时展开或收起。欧洲和亚洲可整组选取，也可单独切换子区。芬兰、奥地利同时属于东欧和西欧。点击「区域计分」或胜利点查看计分明细。金色边框代表可选国家，右上角数字为稳定度，红底白字表示战场国。下方红色为苏联影响力，蓝色为美国影响力，实心色块代表控制。</p>
+const guide = `<h2>地图与规则速查</h2>${legend()}<p>点顶部地区名可高亮并放大，支持多选，再点一次取消。「全部」恢复全图。单击国家查看或操作。双击地图放大该区域，再次双击返回原视野。可拖动地图，用滚轮或双指缩放。桌面小地图的白框是当前视野，金色点是可选国家。</p><p>点击「房间」展开大厅与规则，点击「太空」查看竞赛轨道。手牌可随时展开或收起。欧洲和亚洲可整组选取，也可单独切换子区。芬兰、奥地利同时属于东欧和西欧。点击「区域计分」或胜利点查看计分明细。金色边框代表可选国家，右上角数字为稳定度，红底白字表示战场国。下方红色为苏联影响力，蓝色为美国影响力，实心色块代表控制。</p>
   <p>点击手牌直接选择行动，再点地图上的国家操作。若先结算对方事件，先阅读中央的事件结果，确认后在地图下方选择行动。每次操作都会保存。出牌后若仍在做私人选择，可收回手牌。掷骰、查看隐藏信息、交给对方响应或完成出牌后锁定。卡牌说明与一般规则冲突时，以卡牌说明为准。</p>${rulesHTML}`
 
 let state = null
 export function disposeTable() {
   clearTimeout(state?.flashTimer)
-  state?.observer?.disconnect()
+  state?.disposeMap?.()
   state?.clearPanel?.()
   state?.dialog?.close()
   state = null
@@ -242,7 +247,7 @@ export function renderTable(root,room,send) {
   const pendingCard = local.dialog?.open && !local.dialog.hasAttribute('aria-busy') &&
     local.dialog.dataset.headline && Number(local.dialog.dataset.headline)
   clearTimeout(local.flashTimer)
-  local.observer?.disconnect()
+  local.disposeMap?.()
   local.clearPanel?.()
   local.dialog?.close()
   const v = room.view

@@ -280,6 +280,7 @@
   border:1px solid #42576a;border-radius:6px;font-size:.9rem;
 }
 .ts-dock-tools button {display:flex;align-items:center;gap:5px;font-size:.85rem;min-height:32px}
+.ts-dock-tools [data-undo] {gap:0;color:var(--gold)}
 .ts-dock-tools [data-fold]::after {content:'＋'}
 .ts-dock-tools [aria-expanded=true][data-fold]::after {content:'−'}
 .ts-dock-tools [data-toggle-side] {padding:5px 8px}
@@ -298,6 +299,7 @@
 .ts-hide-side .ts-sidebar {display:none}
 .ts-hide-side .ts-compact-tool {display:flex}
 @media (max-width:940px) {
+  .ts-dock-tools [data-undo] span {display:none}
   .ts-dock-tools .ts-compact-tool {display:flex}
   .ts-dock-tools [data-toggle-side] {display:none}
   .ts-turn-info {font-size:.875rem;gap:1px 7px}

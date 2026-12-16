@@ -209,7 +209,7 @@ test('房间和太空默认折叠，手牌跟随操作，布局随局面刷新�
   assert.ok(q('.ts-fan [data-card]'))
 })
 
-test('取景随地区组合变化、跨区全覆盖、全图点按放大后恢复',t=>{
+test('取景随地区组合变化、跨区全覆盖、全图单击选国、双击放大后恢复',async t=>{
   const {render,q,click,window,room}=table(t)
   let w,h
   Object.defineProperties(window.HTMLElement.prototype,{
@@ -240,12 +240,21 @@ test('取景随地区组合变化、跨区全覆盖、全图点按放大后恢�
     assert.deepEqual(viewport(),local)
     click('[data-all-areas]')
     assert.equal(zoom(),full)
-    assert.ok(q('.ts-viewport.ts-overview'))
-    q('[data-place=poland]').dispatchEvent(new window.MouseEvent('click',{bubbles:true,detail:1}))
-    assert.ok(zoom()>.9 && !q('dialog').open)
-    click('[data-place=poland]')
-    assert.ok(q('dialog').open)
+    const tap=(sel,detail=1)=>q(sel).dispatchEvent(new window.MouseEvent('click',{bubbles:true,detail,clientX:w/2,clientY:h/2}))
+    const poland='[data-place=poland]'
+    tap(poland)
+    await new Promise(done=>setTimeout(done,310))
+    assert.equal(zoom(),full)
+    assert.ok(q('dialog').open && q('.ts-details').textContent.includes('波兰'))
     q('dialog').close()
+    tap(poland);tap(poland,2)
+    assert.ok(zoom()>full && !q('dialog').open)
+    const enlarged=viewport()
+    render()
+    assert.deepEqual(viewport(),enlarged)
+    tap('.ts-print');tap('.ts-print',2)
+    assert.equal(zoom(),full)
+    tap(poland)
     render()
     assert.equal(zoom(),full)
     const [x,y,width,height]=viewport()
@@ -258,6 +267,55 @@ test('取景随地区组合变化、跨区全覆盖、全图点按放大后恢�
     const [left,top,bw,bh]=viewport()
     assert.ok(Math.abs(left+bw/2-1920)<100 && Math.abs(top+bh/2-640)<1)
   }
+})
+
+test('双指、拖动、改选地区会取消待处理的单击，双击恢复多选和手动视野',async t=>{
+  const {render,q,click,window}=table(t)
+  render()
+  click('[data-area=eu]')
+  click('[data-area=me]')
+  const map=q('.ts-viewport'),tile=q('[data-place=poland]')
+  map.setPointerCapture=()=>{}
+  function point(type,id,x,y=250){
+    const e=new window.MouseEvent(type,{clientX:x,clientY:y,bubbles:true,detail:1})
+    Object.defineProperties(e,{pointerId:{value:id},pointerType:{value:'touch'}})
+    tile.dispatchEvent(e)
+  }
+  const camera=()=>q('.ts-paper').style.transform
+  const before=camera()
+  point('click',1,420)
+  point('pointerdown',1,420)
+  point('pointerdown',2,540)
+  point('pointermove',2,660)
+  point('pointerup',1,420)
+  point('pointerup',2,660)
+  point('click',1,420)
+  assert.notEqual(camera(),before)
+  await new Promise(done=>setTimeout(done,330))
+  assert.ok(!q('dialog').open)
+  point('pointerdown',1,450)
+  point('pointermove',1,380)
+  point('pointerup',1,380)
+  point('click',1,380)
+  await new Promise(done=>setTimeout(done,330))
+  assert.ok(!q('dialog').open)
+  const manual=camera()
+  q('.ts-print').dispatchEvent(new window.MouseEvent('click',{bubbles:true,detail:1,clientX:25,clientY:60}))
+  await new Promise(done=>setTimeout(done,310))
+  assert.equal(camera(),manual)
+  assert.ok(!q('dialog').open)
+  const tap=()=>{point('pointerdown',1,480);point('pointerup',1,480);point('click',1,480)}
+  tap();tap()
+  assert.notEqual(camera(),manual)
+  tap();tap()
+  assert.equal(camera(),manual)
+  for(const k of ['eu','me'])assert.equal(q('[data-area='+k+']').getAttribute('aria-pressed'),'true')
+  tap()
+  click('[data-area=sa]')
+  await new Promise(done=>setTimeout(done,330))
+  assert.ok(!q('dialog').open)
+  click('[data-place=poland]')
+  assert.ok(q('dialog').open)
 })
 
 test('所有地区组合在不同宽高均包含完整的国家框和高亮',t=>{

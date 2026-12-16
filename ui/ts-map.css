@@ -109,7 +109,8 @@
 }
 .ts-navigator svg {width:100%;background:url('./earth.svg') center/cover no-repeat}
 .ts-navigator rect {fill:#ebfbff18;stroke:#fff;stroke-width:1.6;vector-effect:non-scaling-stroke}
-.ts-viewport.ts-overview,.ts-viewport.ts-overview button {cursor:zoom-in}
+.ts-viewport .ts-country {cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ts-viewport .ts-country:is(:active,.ts-tapped) {filter:brightness(1.17);outline:5px solid white;z-index:2}
 @media (max-width:940px),(max-height:550px) {
   .ts-navigator {display:none}
   .ts-navigation {border-left:1px solid var(--edge)}

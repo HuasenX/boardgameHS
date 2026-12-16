@@ -102,6 +102,45 @@ def run(browser,name,w,h,touch):
         page.locator('.ts-viewport').wait_for()
         shot('start')
         check()
+        # One click must open a legal country from the full board without
+        # changing scale. Exercise native mouse clicks and touch taps.
+        def camera():
+            return page.locator('.ts-paper').evaluate('el=>el.style.transform')
+        def twice(sel):
+            node=page.locator(sel)
+            if touch:
+                box=node.bounding_box()
+                for _ in range(2):
+                    page.touchscreen.tap(box['x']+box['width']/2,box['y']+box['height']/2)
+            else:
+                node.dblclick()
+        tile='[data-place=poland]'
+        full=camera()
+        press(tile)
+        page.locator('[data-more]').wait_for()
+        assert '波兰' in page.locator('.ts-details').inner_text()
+        assert camera()==full
+        shot('select')
+        press('.ts-dismiss')
+        twice(tile)
+        page.wait_for_timeout(350)
+        assert not page.locator('dialog.ts-modal').is_visible()
+        assert camera()!=full, 'double tap did not zoom'
+        assert page.locator('[data-all-areas]').is_checked()
+        shot('detail')
+        twice(tile)
+        page.wait_for_timeout(350)
+        assert camera()==full, 'second double tap did not restore the overview'
+        assert not page.locator('dialog.ts-modal').is_visible()
+        check()
+        press(tile)
+        press('[data-commit]')
+        page.locator('[data-undo]').wait_for()
+        check()
+        assert page.locator('[data-place=poland] .ts-f0').inner_text()=='1'
+        assert camera()==full, 'placement moved the map'
+        press('[data-undo]')
+        page.locator('[data-undo]').wait_for(state='detached')
         if page.locator('.ts-quick').is_visible():
             press('.ts-quick [data-country=poland]')
             page.locator('[data-more]').wait_for()
@@ -129,10 +168,10 @@ def run(browser,name,w,h,touch):
         check()
         press('[data-fold=race]')
         press('[data-place=romania]')
-        if not page.locator('dialog.ts-modal').is_visible():press('[data-place=romania]')
+        page.locator('dialog.ts-country-menu').wait_for()
         press('[data-commit]')
         press('[data-place=poland]')
-        if not page.locator('dialog.ts-modal').is_visible():press('[data-place=poland]')
+        page.locator('dialog.ts-country-menu').wait_for()
         for _ in range(4):press('[data-more]')
         press('[data-commit]')
         shot('hand')
@@ -160,6 +199,7 @@ def run(browser,name,w,h,touch):
             for _ in range(2):other.locator('[data-ack]').click()
             other.locator('[data-area=east]').click()
             other.locator('[data-place=romania]').click()
+            other.locator('dialog.ts-country-menu').wait_for()
             other.screenshot(path=OUT/f'{name}-opponent.png',animations='disabled')
             other.locator('[data-commit]').click()
             other.locator('.ts-prompt:has-text("等待对手")').wait_for()

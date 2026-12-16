@@ -120,7 +120,6 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
     for (const [key,val] of Object.entries({x:camera.x-dx,y:camera.y-dy,width:2*dx,height:2*dy})) {
       box.setAttribute(key,val)
     }
-    pane.classList.toggle('ts-overview',z < .57)
     paper.classList.toggle('ts-tiny',z < .38)
   }
   function move(x,y,z) {
@@ -138,9 +137,10 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
       const color=colors[countries[id]?.region||'as'][0]
       return tag(node.innerHTML,`data-country="${id}" aria-label="${esc(node.getAttribute('aria-label'))}" style="--country:${color};--name-size:${node.style.getPropertyValue('--letters') || '18px'}"`,node.classList.contains('ts-bg')?'ts-bg':'')
     })
-    quick.innerHTML = `<div><b>${legal.length?'可选国家':'地区速查'} · ${list.length}</b>点击国家查看或操作</div>${items.join('')}`
+    quick.innerHTML = `<div><b>${legal.length?'可选国家':'地区速查'} · ${list.length}</b>单击选国家 · 双击地图缩放</div>${items.join('')}`
   }
   function frame() {
+    cancelTap()
     // When a wide set is width-limited, use the space below it for touch
     // targets. Never reduce the scale to make room for this list.
     const h=stage.clientHeight || height()
@@ -161,34 +161,75 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
     camera.y += cy*(1/z-1/next)
     camera.z = next
     camera.auto = false
-    camera.peek = false
     paint()
   }
+  // A second tap may land on a different part of the tile or, on touch
+  // devices, generate no native dblclick at all. Resolve the two clicks here.
+  let pending=null
+  function cancelTap() {
+    if (!pending) return
+    clearTimeout(pending.timer)
+    pending.btn?.classList.remove('ts-tapped')
+    pending=null
+  }
+  function nearby(e) {
+    return pending && Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<=pending.radius
+  }
+  function toggleDetail(e,btn) {
+    if (camera.previous) {
+      const before=camera.previous
+      if (before.auto) frame()
+      else move(before.x,before.y,before.z)
+      return
+    }
+    const r=pane.getBoundingClientRect()
+    const id=btn?.dataset.place
+    const [x,y]=id ? xy[id] : [
+      camera.x+(e.clientX-r.left-width()/2)/camera.z,
+      camera.y+(e.clientY-r.top-height()/2)/camera.z
+    ]
+    const before={...camera}
+    // Fit the area when it stays readable. On a small display, keep the
+    // tapped location at the center instead of shrinking distant neighbors.
+    const area=membership[id]?.length===1 ? membership[id][0] : countries[id]?.region
+    const group=area && ids.filter(k=>membership[k].includes(area)||countries[k].region===area)
+    const fit=group && regionView(group,width(),stage.clientHeight||height())
+    if (fit && fit.z>=Math.max(.78,camera.z*1.4)) move(fit.x,fit.y,fit.z)
+    else if (camera.z>=maxZoom()-.01) return frame()
+    else move(x,y,Math.max(.93,camera.z*2))
+    camera.previous=before
+  }
+  shell.addEventListener('pointerdown',e=>{
+    if (!pane.contains(e.target)) cancelTap()
+  },true)
+  shell.addEventListener('keydown',cancelTap,true)
   wireRegions(shell,state,openScores,(places,changed)=>{
     selectedPlaces=places
     if (changed) {
       quick.replaceChildren()
       quick.scrollTop=0
     }
-    if (changed || !camera || camera.auto || camera.peek) frame()
+    if (changed || !camera || camera.auto) frame()
     else paint()
   })
   let lastWidth=width()
   function resize() {
-    if (camera.auto || camera.peek || width()!==lastWidth) frame()
+    if (camera.auto || width()!==lastWidth) frame()
     else zoom(1)
     lastWidth=width()
   }
   const observer = new ResizeObserver(resize)
   observer.observe(stage)
-  state.observer = observer
+  state.disposeMap = ()=>{cancelTap();observer.disconnect()}
   mini.onclick = e=>{
+    cancelTap()
     if (!e.detail) return frame()
     const r = mini.querySelector('svg').getBoundingClientRect()
     move((e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height,Math.max(.88,camera.z))
   }
   pane.onwheel = ev => {
     ev.preventDefault()
+    cancelTap()
     const rect = pane.getBoundingClientRect()
     zoom(Math.exp(-ev.deltaY*.002), ev.clientX-rect.left-width()/2, ev.clientY-rect.top-height()/2)
   }
@@ -198,18 +239,25 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
     const [a,b=a] = pointers.values()
     return {x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,span:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)}
   }
-  pane.onpointerdown = e => {
+  pane.addEventListener('pointerdown',e=>{
     if (e.button !== 0) return
     pointers.set(e.pointerId,e)
-    if (pointers.size===1) moved = false
+    moved = pointers.size>1
+    if (moved || !nearby(e)) cancelTap()
+    else {
+      // Do not open a country underneath a second press or a long touch.
+      clearTimeout(pending.timer)
+      pending.timer=setTimeout(cancelTap,600)
+    }
     drag = centroid()
-  }
-  pane.onpointermove = e => {
+  })
+  pane.addEventListener('pointermove',e=>{
     if (!pointers.has(e.pointerId)) return
     pointers.set(e.pointerId,e)
     const next = centroid()
     if (!moved && pointers.size===1 && Math.hypot(next.x-drag.x,next.y-drag.y)<5) return
     moved = true
+    cancelTap()
     pane.setPointerCapture(e.pointerId)
     pane.classList.add('ts-drag')
     camera.x += (drag.x-next.x)/camera.z
@@ -217,26 +265,35 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
     const r = pane.getBoundingClientRect()
     zoom(drag.span && next.span ? next.span/drag.span : 1,next.x-r.left-width()/2,next.y-r.top-height()/2)
     drag=next
-  }
-  pane.onpointerup = pane.onpointercancel = pane.onpointerleave = e => {
+  })
+  function endPointer(e) {
     if (e.type==='pointerleave') pane.querySelectorAll('.ts-linked').forEach(n=>n.classList.remove('ts-linked'))
+    if (e.type!=='pointerup' && pointers.has(e.pointerId)) {
+      moved=true
+      cancelTap()
+    }
     pointers.delete(e.pointerId)
     drag = pointers.size ? centroid() : null
     if (!drag) pane.classList.remove('ts-drag')
   }
+  for (const event of ['pointerup','pointercancel','pointerleave']) pane.addEventListener(event,endPointer)
   pane.onclick = e => {
-    if (moved && e.detail) return
-    const btn = e.target.closest('[data-place]')
-    if (pane.classList.contains('ts-overview') && e.detail) {
-      const r = pane.getBoundingClientRect()
-      const point = btn ? xy[btn.dataset.place] : [
-        camera.x+(e.clientX-r.left-width()/2)/camera.z,
-        camera.y+(e.clientY-r.top-height()/2)/camera.z
-      ]
-      move(...point,.93)
-      camera.peek=true
-    } else if (btn) openCountry(btn.dataset.place)
-    else if (!camera.auto) frame()
+    const btn=e.target.closest('[data-place]')
+    if (!e.detail) {
+      cancelTap()
+      if (btn) openCountry(btn.dataset.place)
+      return
+    }
+    if (moved || pointers.size) return
+    const twice=nearby(e)
+    cancelTap()
+    if (twice) return toggleDetail(e,btn)
+    const touch=e.pointerType==='touch'||e.sourceCapabilities?.firesTouchEvents
+    btn?.classList.add('ts-tapped')
+    pending={btn,x:e.clientX,y:e.clientY,radius:touch?22:8,timer:setTimeout(()=>{
+      cancelTap()
+      if (btn && shell.isConnected && !shell.querySelector('dialog[open]')) openCountry(btn.dataset.place)
+    },touch?290:240)}
   }
   pane.onfocusin = e => {
     const id = e.target.dataset.place
