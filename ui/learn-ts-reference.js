@@ -1,3 +1,5 @@
+import {matchTerms} from './lesson-terms.js'
+
 // First column is both a search label and a list of phrases that can occur
 // in an instruction. Keep the full list available when entering mid-course.
 export const glossary=[
@@ -29,13 +31,7 @@ export const glossary=[
   ['回合末 · 结算 · 终局 · 结束 · 获胜','结算就是落实本次行动或计分造成的变化。通常领先 20 分、计分时控制欧洲或对方引发核战可提前获胜。回合末先看军事行动不足，再查是否留了计分牌。\n打完第 10 回合，依次算六大区，再算中国牌。最终计分中途达到 20 分仍要算完，欧洲控制仍直接获胜。最后领先者赢，同分和局。']
 ]
 
-export function relatedTerms(step){
-  const message=[step.title,step.text,step.rule,step.formula,step.win,step.goal,step.details].filter(Boolean).join(' ').toLowerCase()
-  const priority=[step.title,step.formula].join(' ').toLowerCase()
-  const matches=(title,text)=>title.toLowerCase().split(' · ').some(term=>text.includes(term))
-  return glossary.filter(([title])=>matches(title,message))
-    .sort(([a],[b])=>Number(matches(b,priority))-Number(matches(a,priority)))
-}
+export const relatedTerms=step=>matchTerms(glossary,step)
 
 // A card's net award and the position of the shared score marker are
 // different numbers. Explain both from the same public receipt the user sees.

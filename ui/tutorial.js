@@ -64,6 +64,7 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
         <div class="lr-reference-top"><b>术语与计算</b><button data-lr="return" autofocus>返回教学 ×</button></div>
         <div class="lr-explain"></div>
         <input type="search" aria-label="搜索术语和规则" placeholder="搜索术语和规则">
+        <div class="lr-aid"></div>
         <div class="lr-definitions"></div>
       </dialog>
     </div>
@@ -170,6 +171,9 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
     const {glossary,relatedTerms}=table.reference
     const popup=q('.lr-reference'),search=popup.querySelector('input')
     const relevant=relatedTerms(step),list=q('.lr-definitions')
+    const aid=q('.lr-aid')
+    aid.replaceChildren()
+    table.renderAid?.(aid)
     const example=q('.lr-explain')
     example.hidden=!step.details
     example.textContent=[table.scoreNote?.(),step.details].filter(Boolean).join('\n\n')
@@ -182,6 +186,7 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
     function refresh(){
       const word=search.value.trim().toLowerCase()
       list.replaceChildren()
+      aid.hidden=!!word
       example.hidden=!!word||!step.details
       const group=(label,items)=>{
         if(!items.length)return
@@ -268,6 +273,7 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
     try{
       if(!active())return
       table=await frame.contentWindow.lessonTable(id,cards,{next,remind,error,position})
+      shell.toggleAttribute('data-reference',!!table.reference)
       parts=table.chapters
       if(!active())return
       done=new Set((Array.isArray(prior.done)?prior.done:[]).filter(i=>Number.isInteger(i)&&parts[i]))

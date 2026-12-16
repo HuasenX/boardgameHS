@@ -3,8 +3,32 @@ import assert from 'node:assert/strict'
 import {JSDOM} from 'jsdom'
 import {chapters,recommend} from '../ui/learn-brass.js'
 import {renderTable} from '../ui/brass.js'
-import {income,tiles} from '../games/brass-data.mjs'
+import {legal} from '../games/brass.mjs'
+import {afterLoan,glossary,relatedTerms} from '../ui/learn-brass-reference.js'
+import {income,maxIncome,tiles} from '../games/brass-data.mjs'
 
+test('每格的贷款试算和真实行动一致，包括最低等级与末格',()=>{
+  assert.deepEqual([10,11,12,13,14,15,16,17,25,26,27,33].map(income),[0,1,1,2,2,3,3,4,8,8,9,11])
+  const c=chapters[4]
+  for(let pos=0;pos<=maxIncome;pos++){
+    const s=c.start()
+    s.players[0].pos=pos
+    const choice=legal(s).findIndex(plan=>plan.kind==='loan')
+    const expected=choice<0?null:c.play(s,{choice,serial:s.serial,discards:[s.players[0].hand[0]]}).players[0].pos
+    assert.equal(afterLoan(pos),expected,'第 '+pos+' 格')
+  }
+})
+test('章节算例与术语查询涵盖玩家最常见的疑问',()=>{
+  for(const c of chapters)assert.ok(c.steps.some(s=>s.formula))
+  for(const [title,body] of glossary){
+    assert.ok(body.trim())
+    assert.ok(relatedTerms({title}).some(([term])=>term===title))
+  }
+  for(const word of ['收入等级','翻面','煤矿','铁厂','啤酒','线路分','同分','短局']){
+    assert.ok(relatedTerms({formula:word}).some(([term])=>term.includes(word)),word)
+  }
+  assert.ok(!relatedTerms({text:'双铁路'}).some(([term])=>term.startsWith('铁 ·')))
+})
 test('伯明翰预设牌桌、对手及章节定位固定，可重复练习',()=>{
   assert.equal(chapters.length,11)
   for(const {start,room} of chapters){
@@ -94,6 +118,8 @@ for(const [i,c] of chapters.entries())test('实战教学 · '+c.title, t=>{
       break
     case 1:
       assert.equal(p.money,5)
+      assert.equal(history[0].players[0].money,2)
+      assert.equal(state.buildings['worcester:0'].flipped,true)
       assert.equal(p.pos,15)
       assert.equal(tiles.coal[p.stock.coal].level,2)
       assert.equal(state.merchants[1].beer,0)
@@ -106,6 +132,11 @@ for(const [i,c] of chapters.entries())test('实战教学 · '+c.title, t=>{
     case 3:
       assert.equal(history[0].buildings['dudley:0'].flipped,true)
       assert.equal(history[0].buildings['tamworth:0'].qty,1)
+      assert.equal(history[0].players[1].pos,17)
+      assert.equal(history[1].players[0].pos,14)
+      assert.equal(history[1].market.coal,13)
+      assert.equal(history[1].buildings['dudley:0'].flipped,true)
+      assert.equal(history[2].players[1].pos,13)
       assert.equal(history[1].players[0].money,15)
       assert.equal(tiles.cotton[p.stock.cotton].level,2)
       assert.equal(state.buildings['derby:2'].flipped,true)
@@ -114,22 +145,37 @@ for(const [i,c] of chapters.entries())test('实战教学 · '+c.title, t=>{
     case 5:assert.ok(['wildCity','wildIndustry'].every(k=>p.hand.includes(k)));break
     case 6:
       assert.equal(history[0].players[0].pos,19)
+      for(const slot of ['north:0','birmingham:1'])assert.equal(history[0].buildings[slot].flipped,true)
+      assert.equal(history[1].players[1].pos,15)
+      assert.equal(history[1].buildings['walsall:1'].flipped,true)
       assert.equal(history[1].phase,'sell')
       assert.equal(history[1].players[0].pos,17)
       assert.equal(p.pos,21)
       assert.equal(history[1].players[0].hand.length,p.hand.length)
       assert.equal(state.remaining,1)
       break
-    case 7:assert.equal(p.money,2);assert.equal(Object.keys(state.links).length,2);break
+    case 7:
+      assert.deepEqual([p.money,p.pos,state.market.coal],[2,15,11])
+      assert.equal(Object.keys(state.links).length,2)
+      assert.equal(state.buildings['north:0'].flipped,true)
+      break
     case 8:
+      assert.deepEqual([history[0].players[0].money,p.money,state.market.iron],[19,9,6])
+      assert.equal(state.buildings['dudley:0'].qty,4)
       assert.equal(state.buildings['north:0'].qty,2)
       assert.equal(state.buildings['dudley:0'].owner,0)
       break
-    case 9:assert.equal(history[0].phase,'liquidate');assert.equal(p.money,0);break
+    case 9:
+      assert.equal(history[0].phase,'liquidate')
+      assert.equal(history[0].players[0].money,-3)
+      assert.equal(p.money,0)
+      break
     case 10:
       assert.equal(history[0].era,'rail')
       assert.equal(history[0].players[0].vp,4)
       assert.equal(history[0].players[1].vp,5)
+      assert.deepEqual(history[1].settlements.at(-1).rows.map(r=>[r.before,r.network,r.industry,r.total]),[[54,6,5,65],[60,0,5,65]])
+      assert.deepEqual(history[1].players.map(p=>[income(p.pos),p.money]),[[9,5],[8,28]])
       assert.equal(history[1].result.winner,0)
       assert.equal(p.vp,28)
       assert.equal(state.settlements[0].rows[0].extra,8)
