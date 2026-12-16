@@ -1,3 +1,4 @@
+import {cursor,unpack,waitingForOpponent} from './room-sync.js'
 import { games } from '../games/index.mjs'
 import * as twilight from './ts.js'
 import * as poles from './table.js'
@@ -46,8 +47,11 @@ function notify(msg){
   clearTimeout(toastTimer)
   toastTimer=setTimeout(()=>t.hidden=true,2800)
 }
-async function api(path,body){
-  const r=await fetch('/api/'+path,{...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),cache:'no-store',signal:AbortSignal.timeout(15000)})
+async function api(path,body,extra={},signal){
+  const timeout=AbortSignal.timeout(15000)
+  const headers=body?{...extra,'Content-Type':'application/json'}:extra
+  const r=await fetch('/api/'+path,{headers,...(body?{method:'POST',body:JSON.stringify(body)}:{}),
+    cache:'no-store',signal:signal&&AbortSignal.any?AbortSignal.any([signal,timeout]):timeout})
   const d=await r.json().catch(()=>({error:'服务暂时不可用'}))
   if(!r.ok||d.error) throw Object.assign(Error(d.error||'请求失败'),{status:r.status})
   return d
@@ -206,20 +210,22 @@ function listPage(){
   main.innerHTML=`<div class="wrap page"><div class="sectionBar"><h2>${mine?'我的对局':'公开房间'}</h2>${button('create:twilight',icon('plus')+'创建房间','primary')}</div>
     <div id="rooms"></div></div>`
 }
-async function list(seq){
+async function list(seq,signal){
   const mine=data.page==='mine'
   const box=$('#rooms')
   if(mine&&!data.user){box.innerHTML=`<div class="empty">${icon('history',36)}登录后即可继续未完成的游戏，查看过往对局。${button('login','登录','primary')}</div>`;return}
-  const fresh=await api('rooms')
-  if(locationKey!==seq)return
+  const fresh=await api('rooms?scope='+(mine?'mine':'public'),undefined,{},signal)
+  if(locationKey!==seq||signal.aborted)return
   const items=mine?fresh.rooms:fresh.public
   const html=items.length?items.map(roomItem).join(''):`<div class="empty">${icon(mine?'history':'rooms',38)}${mine?'还没有对局，去大厅选一款游戏吧。':'暂无等待加入的公开房间'}${mine?button('home','去游戏大厅','outline'):joinBtn()}</div>`
-  if(html!==data.listing)box.innerHTML=html
+  const changed=html!==data.listing
+  if(changed)box.innerHTML=html
   data.listing=html
+  return changed
 }
 function showRoom(room){
   const r=data.room
-  if(r&&r.id===room.id&&(r.view===null||$('#table')?.firstElementChild)&&(r.version>room.version||(r.version===room.version&&r.status===room.status)))return
+  if(r&&r.id===room.id&&r.seat===room.seat&&r.createdAt===room.createdAt&&(r.view===null||$('#table')?.firstElementChild)&&(r.version>room.version||(r.version===room.version&&r.status===room.status)))return
   data.room=room
   if(room.status!=='playing'&&dlg.open&&dlg.querySelector('[data-do="confirmResign:'+room.id+'"]'))dlg.close()
   const k=room.game,g=catalogue[k]
@@ -244,8 +250,20 @@ function showRoom(room){
   }
   const seq=locationKey
   g.ui.renderTable($('#table'),room,async action=>{
-    const {room:next}=await api('rooms/'+room.id+'/play',{action})
-    if(seq===locationKey)showRoom(next)
+    try {
+      const result=await api('rooms/'+room.id+'/play',{action},{'X-Room-Cursor':await cursor(room)})
+      if(seq!==locationKey)return
+      const next=unpack(result,room)
+      stopSync()
+      showRoom(next)
+      $('#connection').hidden=true
+      scheduleRoom(seq)
+    }catch(error){
+      // A lost response can hide a successful commit. Read the authoritative
+      // room again; never retry an action or roll the dice a second time.
+      if(seq===locationKey)sync(seq,true)
+      throw error
+    }
   })
 }
 function gate(id){
@@ -254,38 +272,68 @@ function gate(id){
   <p>${data.user?'好友邀请你加入对局':'请先登录或注册，再加入房间。'}</p>
   ${data.user?button('accept:'+id,'加入房间','primary'):button('login','登录','primary')+' '+button('register','注册','outline')}</div>`
 }
-async function sync(seq){
-  if(document.hidden||seq!==locationKey)return
+let pendingRead,shortUntil=0,listDelay=6000
+function stopSync(){
   clearTimeout(timer)
-  let interval=2500
+  pendingRead?.abort()
+  pendingRead=null
+}
+function scheduleRoom(seq){
+  const room=data.room
+  if(!room||document.hidden||seq!==locationKey||!['waiting','playing'].includes(room.status))return
+  const delay=room.ai?30000:waitingForOpponent(room)?1500:9000
+  const untilExpiry=room.expiresAt-Date.now()
+  const ms=untilExpiry>0?Math.min(delay,untilExpiry+50):delay
+  timer=setTimeout(()=>sync(seq),ms)
+}
+async function sync(seq,full=false){
+  if(seq!==locationKey)return
+  stopSync()
+  if(document.hidden)return
+  const read=pendingRead=new AbortController()
+  const current=()=>seq===locationKey&&!read.signal.aborted
+  let wait=false
   try{
     if(data.page==='room'){
       const id=location.hash.split('/')[1]
       if(!data.user){gate(id);return}
-      const {room}=await api('rooms/'+id)
-      if(seq!==locationKey)return
-      showRoom(room)
+      const base=full?null:data.room
+      const headers={}
+      if(base){
+        headers['X-Room-Cursor']=await cursor(base)
+        wait=waitingForOpponent(base)&&Date.now()>=shortUntil
+        if(wait)headers['X-Room-Wait']='1'
+      }
+      if(!current())return
+      const result=await api('rooms/'+id,undefined,headers,read.signal)
+      if(!current())return
+      if(!result.unchanged)showRoom(unpack(result,base))
       $('#connection').hidden=true
-      if(['expired','finished'].includes(room.status))return
-      interval=room.ai?15000:1600
+      scheduleRoom(seq)
     } else if(['mine','rooms'].includes(data.page)){
-      await list(seq);interval=6000
-    } else return
-    $('#connection').hidden=true
+      const changed=await list(seq,read.signal)
+      if(!current())return
+      $('#connection').hidden=true
+      if(data.page==='mine'&&!data.user)return
+      listDelay=changed?6000:Math.min(24000,listDelay*2)
+      timer=setTimeout(()=>sync(seq),listDelay)
+    }
   }catch(e){
-    if(seq!==locationKey)return
+    if(!current())return
     if(e.status===401){data.user=null;return route()}
     if(e.status===403){gate(location.hash.split('/')[1]);return}
     if(e.status===404){notify(e.message);location.hash='mine';return}
+    if(wait)shortUntil=Date.now()+60000
     $('#connection').hidden=false
-    interval=3600
+    timer=setTimeout(()=>sync(seq,true),wait?300:3600)
+  }finally{
+    if(pendingRead===read)pendingRead=null
   }
-  if(seq===locationKey)timer=setTimeout(()=>sync(seq),interval)
 }
 function route(){
   const seq=++locationKey
   dlg.close()
-  clearTimeout(timer)
+  stopSync()
   $('#connection').hidden=true
   data.room=null;data.listing=null
   poles.disposeTable?.()
@@ -346,7 +394,7 @@ async function act(action,k){
       const {room}=await api('rooms/'+k+'/resign',{})
       if(seq!==locationKey)break
       dlg.close()
-      if(data.page==='room')showRoom(room)
+      if(data.page==='room'){stopSync();showRoom(room)}
       else route()
       break
     }
@@ -366,8 +414,13 @@ document.addEventListener('click',async e=>{
   finally{b.disabled=false}
 })
 window.addEventListener('hashchange',route)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(locationKey)})
-window.addEventListener('online',()=>sync(locationKey))
+document.addEventListener('visibilitychange',()=>document.hidden?stopSync():sync(locationKey))
+window.addEventListener('offline',()=>{
+  stopSync()
+  if(data.page==='room')$('#connection').hidden=false
+})
+window.addEventListener('online',()=>sync(locationKey,true))
+window.addEventListener('pageshow',e=>{if(e.persisted)sync(locationKey,true)})
 async function boot(){
   try{data.user=(await api('me')).user}
   catch{$('#connection').hidden=false;setTimeout(boot,3500);return}

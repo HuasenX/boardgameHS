@@ -1,4 +1,6 @@
 import { games } from '../games/index.mjs'
+import { encodeArchive } from './archive.mjs'
+import { stamp, packet } from '../ui/room-sync.js'
 
 const HOUR = 3_600_000
 const ROOM_LIFETIME = 48 * HOUR
@@ -180,12 +182,19 @@ function closedResult(row,kind,loser) {
   return {kind,winner:1-loser,reason:reason + players[1-loser] + ' 获胜。'}
 }
 
+const draftColumns = `
+  CASE WHEN r.game='twilight' AND r.status='playing' THEN json_extract(r.state,'$.draft.p') END AS drafting,
+  CASE WHEN r.game='twilight' AND r.status='playing' THEN json_extract(r.state,'$.draft.version') END AS public_version`
 const selectRooms = full => `SELECT r.id,r.game,r.host_seat,r.optional_cards,r.civil_war,r.host_id,r.guest_id,r.ai,r.private,
   r.created_at,r.expires_at,r.status,r.version,r.revision,r.result,h.name AS host,g.name AS guest,
-  CASE WHEN r.game='twilight' AND r.status='playing' THEN json_extract(r.state,'$.draft.p') END AS drafting,
-  CASE WHEN r.game='twilight' AND r.status='playing' THEN json_extract(r.state,'$.draft.version') END AS public_version
+  ${draftColumns}
   ${full ? ',r.state' : ''}
   FROM rooms r JOIN users h ON h.id=r.host_id LEFT JOIN users g ON g.id=r.guest_id`
+
+function visibleVersion(row,seat) {
+  return row.status==='playing' && row.drafting!=null && row.drafting!==seat && row.public_version!=null
+    ? row.public_version : row.version
+}
 
 function present(row, userId, full = false, now=Date.now()) {
   const seat = playerSeat(row, userId)
@@ -193,11 +202,9 @@ function present(row, userId, full = false, now=Date.now()) {
     id:row.id, game:row.game, seat, status:statusOf(row,now),
     players:playersOf(row),
     hostSeat:row.host_seat,optional:!!row.optional_cards,civilWar:!!row.civil_war,
-    ai:!!row.ai, private:!!row.private, version:row.version,
+    ai:!!row.ai, private:!!row.private, version:visibleVersion(row,seat),
     createdAt:row.created_at, expiresAt:row.expires_at, result:JSON.parse(row.result)
   }
-  if (!data.result && row.drafting!=null && row.drafting!==seat && row.public_version!=null)
-    data.version=row.public_version
   if (data.result?.kind === 'timeout') data.status = 'expired'
   if (full) {
     requireThat(seat !== null, 403, '请先加入房间')
@@ -223,13 +230,15 @@ function present(row, userId, full = false, now=Date.now()) {
   return data
 }
 
-async function listRooms(db, user) {
+async function listRooms(db, user, scope) {
   const query = selectRooms(false)
-  const open = sql(db, query + ` WHERE r.status='waiting' AND r.private=0 AND r.expires_at>?
+  const open = scope!=='mine' && sql(db, query + ` WHERE r.status='waiting' AND r.private=0 AND r.expires_at>?
     ORDER BY r.created_at DESC LIMIT 100`, Date.now())
-  const own = user && sql(db, query + ` WHERE r.host_id=? OR r.guest_id=?
+  const own = scope!=='public' && user && sql(db, query + ` WHERE r.host_id=? OR r.guest_id=?
     ORDER BY r.created_at DESC`, user.id, user.id)
-  const [lobby, mine] = await db.batch(own ? [open, own] : [open])
+  const queries=[open,own].filter(Boolean)
+  const rows=queries.length ? await db.batch(queries) : []
+  const lobby=open?rows.shift():null, mine=own?rows.shift():null
   const now = Date.now()
   const rooms = []
   for (const row of mine?.results || []) {
@@ -238,7 +247,7 @@ async function listRooms(db, user) {
   }
   return json({
     rooms,
-    public:lobby.results.map(r => present(r,user?.id)).filter(r => r.status === 'waiting')
+    public:(lobby?.results||[]).map(r => present(r,user?.id)).filter(r => r.status === 'waiting')
   })
 }
 async function loadRoom(db, id) {
@@ -246,19 +255,55 @@ async function loadRoom(db, id) {
   requireThat(row, 404, '找不到房间，请检查房间号')
   return row
 }
-async function roomResponse(db,id,user,loaded) {
+async function roomResponse(db,id,user,loaded,known) {
   const row = loaded ?? await loadRoom(db,id)
   requireThat(playerSeat(row,user.id) !== null,403,'请先加入房间')
   const now = Date.now()
-  return json({room:present(await settleTimeout(db,row,user,now),user.id,true,now)})
+  const room=present(await settleTimeout(db,row,user,now),user.id,true,now)
+  return json(await packet(room,known))
+}
+
+// Bound the lifetime and query count of every wait. No shared process state
+// or sticky sessions are needed. Never expose the private revision counter.
+function sleep(ms,signal) {
+  if(signal.aborted)return Promise.resolve()
+  return new Promise(resolve=>{
+    const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve()}
+    const timer=setTimeout(done,ms)
+    signal.addEventListener('abort',done,{once:true})
+  })
+}
+async function syncRoom(db,id,user,request,known) {
+  if(!known)return roomResponse(db,id,user)
+  const key=known.split(':',1)[0]
+  const wait=request.headers.get('X-Room-Wait')==='1'
+  const deadline=Date.now()+8000
+  for(let attempt=0;attempt<=5;attempt++){
+    const head=await sql(db,`SELECT r.id,r.host_id,r.guest_id,r.host_seat,r.created_at,
+      r.expires_at,r.status,r.version,${draftColumns} FROM rooms r WHERE r.id=?`,id).first()
+    requireThat(head,404,'找不到房间，请检查房间号')
+    const seat=playerSeat(head,user.id)
+    requireThat(seat!==null,403,'请先加入房间')
+    const now=Date.now()
+    const current=stamp({id,createdAt:head.created_at,seat,version:visibleVersion(head,seat),status:head.status})
+    if(key!==current || head.expires_at<=now || head.status==='finished'){
+      // A login can expire or be revoked while the request is suspended.
+      if(attempt)requireThat((await currentUser(db,request))?.id===user.id,401,'请先登录')
+      return roomResponse(db,id,user,null,known)
+    }
+    if(!wait||attempt===5||now>=deadline||request.signal.aborted)break
+    await sleep(Math.min(1600,deadline-now,head.expires_at-now),request.signal)
+    if(request.signal.aborted)break
+  }
+  return json({unchanged:true})
 }
 
 // Randomized revision binds each snapshot to this specific write. In the same D1
 // transaction a stale CAS writes neither the state nor a duplicate event.
-async function commit(db, statement, id, revision, actor, command) {
+async function commit(db, statement, id, revision, actor, command, encoded=null) {
   const archive = sql(db, `INSERT INTO room_events(room_id,version,actor_id,created_at,command,state)
-    SELECT id,version,?,?,?,state FROM rooms WHERE id=? AND revision=?`,
-    actor, Date.now(), JSON.stringify(command), id, revision)
+    SELECT id,version,?,?,?,COALESCE(?,state) FROM rooms WHERE id=? AND revision=?`,
+    actor, Date.now(), JSON.stringify(command), encoded, id, revision)
   const [write] = await db.batch([statement,archive])
   return changed(write)
 }
@@ -371,7 +416,7 @@ async function cancel(db, id, user) {
   return json({ok:true})
 }
 
-async function play(db, id, user, action) {
+async function play(db, id, user, action, known) {
   requireThat(action && typeof action === 'object' && !Array.isArray(action),400,'操作格式错误')
   for (let retry=0; retry<4; retry++) {
     const row = await loadRoom(db,id)
@@ -391,12 +436,24 @@ async function play(db, id, user, action) {
     if(row.game==='twilight'&&next.draft)next.draft.version??=row.version
     const result = game.result(next)
     const revision = secret(16)
+    // Keep the latest state independently resumable, including private drafts.
+    // Checkpoint at turn transitions and game end, and bound every delta chain.
+    const serialized=JSON.stringify(next)
+    const version=row.version+1
+    const checkpoint=!!result || version%64===0 || (row.game==='twilight' && state.turn!==next.turn)
+    let encoded=null
+    try {
+      encoded=await encodeArchive(row.state,serialized,version,checkpoint)
+    } catch {
+      // A missing compression primitive must never cost a move or its history.
+      console.warn('Falling back to an uncompressed game checkpoint')
+    }
     const update = sql(db, `UPDATE rooms SET state=?,result=?,status=?,version=version+1,revision=?
       WHERE id=? AND revision=? AND status='playing' AND expires_at>?`,
-      JSON.stringify(next), JSON.stringify(result), result ? 'finished' : 'playing', revision,
+      serialized, JSON.stringify(result), result ? 'finished' : 'playing', revision,
       id, row.revision, Date.now())
-    if (await commit(db,update,id,revision,user.id,{type:'play',action})) {
-      return roomResponse(db,id,user)
+    if (await commit(db,update,id,revision,user.id,{type:'play',action},encoded)) {
+      return roomResponse(db,id,user,null,known)
     }
     // Opponent committed first. Revalidate turn and action against the latest state.
   }
@@ -417,7 +474,7 @@ async function route(request, db) {
   }
   const user = await currentUser(db,request)
   if (!post && path === '/api/me') return json({user:user?.name || null})
-  if (!post && path === '/api/rooms') return listRooms(db,user)
+  if (!post && path === '/api/rooms') return listRooms(db,user,new URL(request.url).searchParams.get('scope'))
   requireThat(user,401,'请先登录')
   if (post && path === '/api/rooms') return createRoom(db,user,body)
 
@@ -425,11 +482,12 @@ async function route(request, db) {
   requireThat(match,404,'找不到此地址')
   const id = match[1].toUpperCase()
   const operation = match[2]
-  if (!post && !operation) return roomResponse(db,id,user)
+  const known=request.headers.get('X-Room-Cursor')?.slice(0,180)
+  if (!post && !operation) return syncRoom(db,id,user,request,known)
   if (post && operation === 'join') return join(db,id,user)
   if (post && operation === 'cancel') return cancel(db,id,user)
   if (post && operation === 'resign') return resign(db,id,user)
-  if (post && operation === 'play') return play(db,id,user,body.action)
+  if (post && operation === 'play') return play(db,id,user,body.action,known)
   throw new RequestError(405,'不支持此请求方式')
 }
 
