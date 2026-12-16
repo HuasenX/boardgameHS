@@ -136,7 +136,7 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
     const items = list.map(id=>{
       const node=nodes.get(id)
       const color=colors[countries[id]?.region||'as'][0]
-      return tag(node.innerHTML,`data-country="${id}" aria-label="${esc(node.getAttribute('aria-label'))}" style="--country:${color}"`,node.classList.contains('ts-bg')?'ts-bg':'')
+      return tag(node.innerHTML,`data-country="${id}" aria-label="${esc(node.getAttribute('aria-label'))}" style="--country:${color};--name-size:${node.style.getPropertyValue('--letters') || '18px'}"`,node.classList.contains('ts-bg')?'ts-bg':'')
     })
     quick.innerHTML = `<div><b>${legal.length?'可选国家':'地区速查'} · ${list.length}</b>点击国家查看或操作</div>${items.join('')}`
   }
@@ -352,6 +352,19 @@ export function legend() {
   </div>`
 }
 
+// Keep these five printed values independent of device fonts, text scaling
+// and fractional glyph metrics inside the transformed board.
+const stabilityPaths = {
+  1:'M5 7L10 4V20M5 20H15',
+  2:'M4.5 8Q5 4 10 4C16 4 17 9 13 12.5L4.5 20H16',
+  3:'M5 5.5C8 3 15 3 15 8Q15 12 9 12C18 12 17 20 10 20Q6 20 4.5 18',
+  4:'M13 20V4L3.5 15H16.5',
+  5:'M15 4H6L5.5 11Q7 10 10 10C18 10 17 20 10 20Q6 20 4.5 18'
+}
+function stability(n) {
+  return `<i><svg viewBox="0 0 20 24" aria-hidden="true"><title>${n}</title><path d="${stabilityPaths[n]}"/></svg></i>`
+}
+
 export function mapBoard(v,targets) {
   const markers = ids.map(id => {
     const c = countries[id], [x,y] = xy[id]
@@ -360,7 +373,7 @@ export function mapBoard(v,targets) {
     const ribbon = group.map(k=>colors[k][1]).join(',')
     const accent = group.length===2 ? 'linear-gradient(90deg,'+colors.east[1]+' 50%,'+colors.west[1]+' 50%)' : ribbon
     const label = `${c.name}，${[regions[c.region],...group.map(k=>subregions[k])].join(' · ')}，${c.bg?'战场国，':''}稳定度 ${c.stability}，苏联 ${v.inf[id][0]}，美国 ${v.inf[id][1]}${active ? '，可操作' : ''}`
-    return tag(`<span class="ts-label"><b>${esc(c.name)}</b><i>${c.stability}</i></span>
+    return tag(`<span class="ts-label"><b>${esc(c.name)}</b>${stability(c.stability)}</span>
       <span class="ts-chips">${v.inf[id].map((n,i) => `<span class="ts-f${i} ${owner===i?'ts-hold':''}">${n||'·'}</span>`).join('')}</span>`,
       `data-place="${id}" data-node="${id}" data-region="${c.region}" data-subregions="${group.join(' ')}" aria-label="${label}" title="${label}" style="left:${x}px;top:${y}px;--country:${colors[c.region][0]};--ribbon:${accent || colors[c.region][1]};--letters:${Math.max(11,Math.min(19,Math.floor(78/c.name.length)))}px"`,
       `ts-country${c.bg?' ts-bg':''}${active?' ts-legal':''}`)

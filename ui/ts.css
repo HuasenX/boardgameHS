@@ -97,12 +97,19 @@
 .ts-wrap .ts-country {width:110px;height:64px;flex-direction:column;color:#27241c;line-height:1}
 .ts-wrap .ts-legal {border-color:#352400;outline:5px solid #ffce3d;outline-offset:1px;box-shadow:0 0 0 8px #735728,0 6px 10px #1e10095e;z-index:1}
 .ts-label {display:flex;align-items:center;min-height:27px;border-bottom:2px solid var(--country)}
-.ts-label b {flex:1;white-space:nowrap;font-size:var(--letters);font-weight:750}
-.ts-label i {display:grid;place-content:center;width:24px;color:#fef2d6;background:var(--country);align-self:stretch;font-size:20px;font-weight:800;font-style:normal}
+.ts-label b {flex:1;min-width:0;white-space:nowrap;font-size:var(--letters);font-weight:750}
+.ts-label i {
+  flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center;
+  width:26px;color:#fef2d6;background:var(--country);font-size:20px;
+}
+.ts-label i svg {
+  width:auto;height:1em;aspect-ratio:5/6;pointer-events:none;fill:none;
+  stroke:currentColor;stroke-width:3.6;stroke-linecap:round;stroke-linejoin:round;
+}
 .ts-bg .ts-label {background:var(--country);color:white}
-.ts-bg .ts-label i {background:#d61026;color:white;font-size:22px;font-weight:900;box-shadow:inset 2px 0 #fff4de}
+.ts-bg .ts-label i {background:#d61026;color:white;font-size:22px;border-left:2px solid #fff4de}
 .ts-chips {display:flex;justify-content:space-around;flex:1;align-items:center}
-.ts-chips > span {color:var(--party);font-size:23px;line-height:26px;min-width:45px;font-weight:800;border-radius:2px;background:#e9dfcb}
+.ts-chips > span {display:flex;align-items:center;justify-content:center;color:var(--party);font-size:23px;line-height:26px;min-width:45px;font-weight:800;border-radius:2px;background:#e9dfcb}
 .ts-chips > span.ts-hold {background:var(--party);color:white}
 .ts-tiny .ts-country {opacity:.87}
 .ts-tiny .ts-country.ts-legal {opacity:1}

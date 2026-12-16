@@ -65,6 +65,23 @@ def run(browser,name,w,h,touch):
             const r=el.getBoundingClientRect()
             return r.left<v.left||r.right>v.right||r.top<v.top||r.bottom>v.bottom
           }).map(el=>el.dataset.place)
+          // The red badge's separator must stay outside the painted digit.
+          for(const badge of document.querySelectorAll('.ts-label i')){
+            if(!badge.offsetWidth)continue
+            const svg=badge.querySelector('svg'), path=svg.querySelector('path')
+            const d=path.getBBox(), stroke=parseFloat(getComputedStyle(path).strokeWidth)/2
+            const r=badge.getBoundingClientRect(), s=svg.getBoundingClientRect()
+            const label=badge.closest('button').getAttribute('aria-label')
+            const scale=r.width/badge.offsetWidth
+            const border=parseFloat(getComputedStyle(badge).borderLeftWidth)*scale
+            if(!d.width || !d.height || d.x<stroke || d.y<stroke ||
+               d.x+d.width+stroke>20 || d.y+d.height+stroke>24 ||
+               s.left<r.left+border-.1 || s.right>r.right+.1 || s.top<r.top-.1 || s.bottom>r.bottom+.1 ||
+               !label.includes('稳定度 '+svg.textContent))clipped.push(label)
+          }
+          for(const chip of document.querySelectorAll('.ts-chips > span')){
+            if(chip.scrollWidth>chip.clientWidth+1)clipped.push('influence '+chip.textContent)
+          }
           if(document.documentElement.scrollWidth>innerWidth||document.documentElement.scrollHeight>innerHeight+1)clipped.push('page')
           return clipped
         }""")

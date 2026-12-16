@@ -131,7 +131,7 @@
   min-height:33px;color:var(--muted);font-size:.8125rem
 }
 .ts-quick > div b {color:var(--gold);font-size:.9rem}
-.ts-quick button {border-radius:5px;overflow:hidden;background:#f8edd4;color:#211f1c;--letters:14px}
+.ts-quick button {border-radius:5px;overflow:hidden;background:#f8edd4;color:#211f1c;--letters:min(14px,var(--name-size))}
 .ts-quick .ts-label i {font-size:1rem}
 .ts-quick .ts-chips {padding:3px}
 .ts-quick .ts-chips > span {font-size:1rem;line-height:22px;min-width:43%}
