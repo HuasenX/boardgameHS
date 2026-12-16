@@ -28,7 +28,7 @@ try{
   assert.match(me.headers.get('cache-control'),/no-store/)
   assert.deepEqual(await me.json(),{user:null})
   assert.equal(await (await get('/ui/lesson.html','text/html')).text(),readFileSync(new URL('../ui/lesson.html',import.meta.url),'utf8'))
-  const files=['/ui/main.js','/ui/lesson-table.js','/ui/lesson-layout.js','/ui/table-practice.js','/ui/room-sync.js','/ui/ts-feedback.js',
+  const files=['/ui/main.js','/ui/lesson-table.js','/ui/lesson-layout.js','/ui/learn-ts-reference.js','/ui/table-practice.js','/ui/room-sync.js','/ui/ts-feedback.js',
     '/ui/ts.js','/ui/brass.js','/ui/brass-panels.js','/ui/classic.js','/ui/learn-classic.js','/ui/learn-twilight-cards.js','/ui/extra-catalogue.js','/ui/tutorial.js','/ui/action-feed.js','/ui/brass-feedback.js',
     ...Object.keys(games).filter(id=>id!=='poles').map(id=>'/ui/learn-'+id+'.js')]
   for(const path of files){

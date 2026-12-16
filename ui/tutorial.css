@@ -99,3 +99,23 @@ body:has(#main > .lr){overflow:hidden}
   .lr-outcome,.lr-goal{margin-top:0;padding-top:6px;gap:6px}
 }
 @media(max-width:370px){.lr-bar .lr-book{display:none}}
+.lr-math:empty{display:none}
+.lr-math,.lr-explain{white-space:pre-line;line-height:1.55;border-radius:7px;background:#e0f2eb;color:#144f45;padding:8px 10px;margin:6px 0;font-weight:600}
+.lr[data-lesson=twilight] .lr-guide[data-kind=concept] .lr-body{display:flex;flex-direction:column}
+.lr-guide[data-kind=concept] .lr-math{order:1}
+.lr[data-lesson=twilight] .lr-guide[data-kind=concept] .lr-body>*{flex:none}
+.lr[data-lesson=twilight] .lr-nav{gap:3px;container-type:inline-size;flex-wrap:wrap}
+.lr .lr-nav [data-lr=terms]{color:#106355;text-decoration:underline;text-underline-offset:3px;border:0}
+.lr[data-lesson=twilight] .lr-nav button{padding-inline:7px}
+@container(max-width:250px){.lr[data-lesson=twilight] .lr-nav button{font-size:12px;padding-inline:2px}}
+@container(max-width:196px){.lr .lr-nav button[data-lr=terms]{font-size:11px}}
+.lr .lr-reference{background:#fffcf3;color:#173331;width:min(520px,95vw);max-height:90dvh;padding:0 16px 18px;line-height:1.55;font-size:15px;overflow:auto}
+.lr-reference-top{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:#fffcf3;padding:12px 0;border-bottom:1px solid #c7dbd5}
+.lr-reference-top b{font-size:18px}
+.lr-reference-top button{background:#106b59;color:white;font-size:14px}
+.lr-reference-top button:hover{background:#085747}
+.lr-reference .lr-explain{font-weight:500;margin-top:12px}
+.lr-reference h3{font-size:14px;color:#106355;margin:16px 0 4px}
+.lr-reference details{border-bottom:1px solid #c7dbd5}
+.lr-reference summary{cursor:pointer;padding:10px 0;font-weight:600}
+.lr-reference p{white-space:pre-line;margin:0 0 12px}

@@ -186,7 +186,13 @@ window.lessonTable=async(id,cards,callbacks)=>{
   const view=['reversi','gomoku'].includes(id)?'classic':id==='twilight'?'ts':id
   const [ui,course]=await Promise.all([import('./'+view+'.js'),import('./learn-'+id+(cards?'-cards':'')+'.js')])
   table=ui
-  return {chapters:course.chapters,load,geometry,
+  const reference=id==='twilight'?await import('./learn-ts-reference.js'):null
+  return {chapters:course.chapters,load,geometry,reference,
+    scoreNote(){
+      if(!step?.scoreCard)return ''
+      const receipt=room.view.receipts.findLast(r=>r.card===step.scoreCard&&r.number>room.tutorialRead)
+      return reference.scoreChange(receipt)
+    },
     proceed(){if(!busy&&!step.target){prepare();complete(run)}},
     locate(){
       if(busy)return

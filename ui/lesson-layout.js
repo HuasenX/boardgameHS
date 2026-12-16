@@ -34,7 +34,9 @@ export function placement(width,height,spot,other,measure){
       const arrow=clamp(mid-at,18,size-18)
       const offset=Math.abs(mid-at-arrow)
       const penalty=other?overlap(box,other)/Math.max(1,Math.min(other.w*other.h,cardH*cardW)):0
-      const cost=(natural-cardH)*25+(maxW-cardW)*.85+Math.abs(depth-fixed)*1.4+
+      // A full-height explanation must win over a cropped one, even when
+      // the only alternative overlaps part of the secondary context.
+      const cost=(natural>cardH?10000:0)+(natural-cardH)*25+(maxW-cardW)*.85+Math.abs(depth-fixed)*1.4+
         Math.abs(mid-at-size/2)*.35+offset*2+penalty*3000+(vertical?0:10)
       candidates.push({...box,side,arrow,pointer:offset<16&&depth===fixed,cost})
     }

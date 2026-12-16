@@ -48,16 +48,24 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
         <div class="lr-body" aria-live="polite" aria-atomic="true">
           <div class="lr-hero"><small></small><h2 id="lr-title"></h2></div>
           <p class="lr-rule"></p>
+          <p class="lr-math"></p>
           <p class="lr-text">正在布置预设对局…</p>
           <div class="lr-outcome" hidden>${icon('win')}<div><b>怎样获胜</b><p></p></div></div>
           <div class="lr-goal" hidden>${icon('goal')}<div><b>本局目标</b><p></p></div></div>
         </div>
         <footer class="lr-nav">
           <button data-lr="prev">‹ 上一步</button>
+          <button data-lr="terms" hidden aria-haspopup="dialog">查术语</button>
           <button data-lr="locate">定位目标</button>
           <button data-lr="next">继续 →</button>
         </footer>
       </section>
+      <dialog class="lr-reference" aria-label="术语与计算">
+        <div class="lr-reference-top"><b>术语与计算</b><button data-lr="return" autofocus>返回教学 ×</button></div>
+        <div class="lr-explain"></div>
+        <input type="search" aria-label="搜索术语和规则" placeholder="搜索术语和规则">
+        <div class="lr-definitions"></div>
+      </dialog>
     </div>
   </section>`
   const shell=root.firstElementChild,q=s=>shell.querySelector(s)
@@ -158,6 +166,53 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
     }
     body.scrollTop=before
   }
+  function reference(step){
+    const {glossary,relatedTerms}=table.reference
+    const popup=q('.lr-reference'),search=popup.querySelector('input')
+    const relevant=relatedTerms(step),list=q('.lr-definitions')
+    const example=q('.lr-explain')
+    example.hidden=!step.details
+    example.textContent=[table.scoreNote?.(),step.details].filter(Boolean).join('\n\n')
+    const add=(parent,tag,text)=>{
+      const el=parent.ownerDocument.createElement(tag)
+      el.textContent=text
+      parent.append(el)
+      return el
+    }
+    function refresh(){
+      const word=search.value.trim().toLowerCase()
+      list.replaceChildren()
+      example.hidden=!!word||!step.details
+      const group=(label,items)=>{
+        if(!items.length)return
+        add(list,'h3',label)
+        for(const [term,text] of items){
+          const item=add(list,'details','')
+          add(item,'summary',term)
+          add(item,'p',text)
+          item.open=items.length===1&&!!word
+        }
+      }
+      if(word){
+        // Prefer a definition over incidental mentions in other examples.
+        const exact=glossary.filter(([term])=>term.toLowerCase().split(' · ').includes(word))
+        group('术语释义',exact)
+        group(exact.length?'其他相关规则':'搜索结果',glossary.filter(pair=>
+          !exact.includes(pair)&&pair.join(' ').toLowerCase().includes(word)))
+        if(!list.children.length)add(list,'p','没有匹配的术语，请换个关键词。')
+      }else{
+        group('本步相关',relevant)
+        group('其他术语',glossary.filter(pair=>!relevant.includes(pair)))
+      }
+      popup.scrollTop=0
+    }
+    search.value=''
+    search.oninput=refresh
+    refresh()
+    popup.showModal()
+    popup.scrollTop=0
+    btn('return').onclick=()=>popup.close()
+  }
   function say(step){
     const kind=step.kind||(step.target?'act':step.advance?'demo':'look')
     guide.dataset.kind=kind
@@ -169,6 +224,10 @@ export function tutorial(root,{id,title,user,course=id,alternate,practice}){
     q('h2').textContent=step.title||label
     q('.lr-rule').textContent=step.rule||''
     q('.lr-text').textContent=step.text
+    q('.lr-math').textContent=step.formula||''
+    btn('terms').hidden=!table?.reference
+    btn('terms').textContent=step.details?'详解与术语':'查术语'
+    btn('terms').onclick=()=>reference(step)
     q('.lr-outcome').hidden=q('.lr-goal').hidden=!intro
     if(intro){
       q('.lr-outcome p').textContent=step.win

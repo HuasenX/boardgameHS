@@ -29,6 +29,11 @@ script="""async () => {
   check(b.left>=-1&&b.top>=-1&&b.bottom<=innerHeight+1&&b.right<=innerWidth+1,'guide-out')
   check(document.documentElement.scrollWidth<=innerWidth+1,'page-out')
   check([...card.children].every(c=>c.clientWidth>=c.scrollWidth-1),'guide-overflow')
+  const content=card.querySelector('.lr-body')
+  if(content.scrollHeight>content.clientHeight+2&&shell.dataset.kind==='act'){
+    const action=card.querySelector('.lr-text')
+    check(action.getBoundingClientRect().top<content.getBoundingClientRect().bottom-10,'instruction-hidden')
+  }
   if(node){
    const box=node.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2
    const glow=shell.querySelector('.lr-ring').getBoundingClientRect()

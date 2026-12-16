@@ -151,3 +151,24 @@ test('预设骰点仅限第四参数，网页提交的同名字段不能改变�
   assert.equal(guided.space[0],2)
   assert.equal(start.space[0],1)
 })
+
+test('控制、行动费用、政变和计分均能在操作前读到算法，操作后复算',()=>{
+  const lesson=n=>chapters[n-1].steps.map(s=>[s.text,s.rule,s.formula,s.details].join(' ')).join('\n')
+  const opening=lesson(1)
+  assert.ok(opening.indexOf('己方影响力 − 对方影响力 ≥ 该国稳定度')<opening.indexOf('点地图上的「波兰」'))
+  assert.match(opening,/3 − 1 = 2，双方都没达标/)
+  assert.match(lesson(3),/第一点花 2 点[\s\S]*第二点只花 1 点/)
+  const coup=lesson(5)
+  assert.match(chapters[4].steps[0].formula,/骰点 \+ 投入行动点 \+ 事件修正 − 2 × 该国稳定度/)
+  assert.match(coup,/4 \+ 3 \+ 0 − 2 × 2 = 3/)
+  assert.match(coup,/1 \+ 2 \+ 0 − 2 × 2 = −1，按 0 算/)
+  assert.match(lesson(6),/差额 7 − 1 = 6，实际移除 1 点/)
+  assert.match(lesson(7),/骰点 ≤ 该格上限/)
+  assert.match(lesson(8),/7 − 2 = 5/)
+  const final=run(10).at(-1)
+  for(const region of ['eu','as','af','sa','ca','me']){
+    const r=breakdown(final,region,{final:true})
+    assert.deepEqual(r.points,region==='eu'?[5,5]:region==='as'?[5,4]:[0,0])
+  }
+  assert.match(lesson(10),/1 − 2 \+ 1 \+ 1 = 1/)
+})
