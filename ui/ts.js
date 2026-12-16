@@ -397,11 +397,13 @@ export function renderTable(root,room,send) {
       <div><b>${sides[a.seat]}影响力</b><small>当前 ${a.start} · 最多${a.delta<0?'移除':'增加'} ${a.max*Math.abs(a.delta)} 点</small></div>
       <output aria-live="polite"></output>
       <div class="ts-arrows">
-        ${tag('▲','data-more aria-label="多分配一点"')}
-        ${tag('▼','data-less aria-label="少分配一点"')}
+        ${tag('▲','data-more aria-label="提高最终影响力"')}
+        ${tag('▼','data-less aria-label="降低最终影响力"')}
       </div>
     </div>${actionBtn(options[index],index,true)}`,target,'ts-country-menu')
-    const less=dialog.querySelector('[data-less]'),more=dialog.querySelector('[data-more]')
+    const up=dialog.querySelector('[data-more]'),down=dialog.querySelector('[data-less]')
+    // Arrows adjust the resulting influence. Removing more lowers that value.
+    const [more,less]=a.delta<0 ? [down,up] : [up,down]
     const commit=dialog.querySelector('[data-commit]')
     function update(delta){
       count=Math.max(1,Math.min(count+delta,a.max))
