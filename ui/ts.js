@@ -1,6 +1,6 @@
 import {mapBoard,wireMap,detailsCountry,navigatorMap,legend} from './ts-map.js'
 import {tracks,scoresHTML} from './ts-tracks.js'
-import {linkCards,feedback,handPreview} from './ts-feedback.js'
+import {linkCards,feedback,cardPreview} from './ts-feedback.js'
 import {countries,score} from '../games/ts-map.mjs'
 import {cards} from '../games/ts-cards.mjs'
 
@@ -32,7 +32,7 @@ function cardButton(id, playable, note='') {
   return tag(`<span class="ts-edge">${stamp(c)}<span>${note || (c.scoring?'区域计分':eras[c.era])}</span></span>
     ${picture(id)}
     <b>${esc(c.name)}${c.star?'*':''}</b>`,
-    `data-card="${id}" aria-label="${esc(c.name)}${playable?'，可选择':''}" title="${esc(c.name)}"`,
+    `data-card="${id}" aria-label="${esc(c.name)}${playable?'，可选择':''}"`,
     `ts-card ts-f${c.side} ${playable?'ts-playable':''}`)
 }
 
@@ -91,7 +91,7 @@ function promptBox(room, usable, targets, options) {
     'data-undo aria-label="'+esc(v.undo)+'" title="'+esc(v.undo)+'"','ts-secondary') : ''
   const power=mine&&v.opsPower!=null
   const status=!power ? v.prompt : !v.mode ? '请选择行动方式' : v.prompt.replace(/ · 剩余 \d+ 点/,'')
-  const msg=esc(result?.reason || (done?'超过 48 小时未完成，房间已关闭。':status))
+  const msg=linkCards(result?.reason || (done?'超过 48 小时未完成，房间已关闭。':status),true)
   return `<section class="ts-prompt ${done?'ts-complete':''}" aria-label="当前操作">
     <div class="ts-turn-info" aria-live="polite">
       <b>${header}</b>
@@ -173,8 +173,9 @@ function coupOutlook(option,id,v){
   return `<p class="ts-coup-outlook">政变 · ${c.power} 点${mod} · ${def}<br>${c.fatal?'<strong>警告：此次政变将导致落败</strong>':chance}</p>`
 }
 
-function detailsCard(id,v) {
+function detailsCard(id,v,tooltip=false) {
   const c = cards[id]
+  const text=id===6&&v.civilWar?c.text.replace('苏联开局持有。','苏联在中国内战格投入 3 点后取得。'):c.text
   const adjusted = v.handOps?.[id]
   const change = adjusted!=null && adjusted!==c.ops
   const preview = c.scoring ? score(v,c.scoring) : null
@@ -185,7 +186,7 @@ function detailsCard(id,v) {
     <strong>${id===6?'中国牌':eras[c.era]} · ${c.scoring?'区域计分':(sides[c.side] || '双方')+'事件 · '+c.ops+' 行动点'}</strong>
     ${change?`<p class="ts-outlook">我方当前行动点 <b>${adjusted}</b> · 头条仍按 ${c.ops} 点排序</p>`:''}
     ${preview?`<p class="ts-outlook">当前局面 · ${esc(preview.description)}${preview.winner===null?' · '+(preview.vp?sides[Number(preview.vp>0)]+'净得 '+Math.abs(preview.vp)+' VP':'双方持平'):''}</p>`:''}
-    <p>${esc(id===6&&v.civilWar?c.text.replace('苏联开局持有。','苏联在中国内战格投入 3 点后取得。'):c.text)}</p>
+    <p>${tooltip?esc(text):linkCards(text,true)}</p>
     ${v.civilWar&&v.china==null&&[11,31,35,58,71,76].includes(id)?'<p class="ts-outlook">中国内战尚未结束 · '+({11:'苏联掷骰再减 1',31:'苏联不能执行此事件',35:'美国不能执行此事件',58:'苏联不能执行此事件',71:'按美国持有中国牌处理',76:'按美国持有中国牌处理'})[id]+'</p>':''}
     ${c.star?'<small>* 事件发生后移出游戏</small>':''}
   </div>`
@@ -225,12 +226,13 @@ export const rulesHTML = `<p><b>目标</b>　先取得 20 点净胜利点，或�
   <p><b>计分</b>　至少控制一个国家才有存在。支配需要控制更多国家、更多战场国，并控制至少一个普通国家。控制区域需要控制全部战场国和更多国家。每控制一个战场国、每控制一个与对方本土相邻的国家，通常各另得 1 分。</p>`
 
 const guide = `<h2>地图与规则速查</h2>${legend()}<p>点顶部地区名可高亮并放大，支持多选，再点一次取消。「全部」恢复全图。单击国家查看或操作。双击地图放大该区域，再次双击返回原视野。可拖动地图，用滚轮或双指缩放。桌面小地图的白框是当前视野，金色点是可选国家。</p><p>点击「房间」展开大厅与规则，点击「太空」查看竞赛轨道。手牌可随时展开或收起。欧洲和亚洲可整组选取，也可单独切换子区。芬兰、奥地利同时属于东欧和西欧。点击「区域计分」或胜利点查看计分明细。金色边框代表可选国家，右上角数字为稳定度，红底白字表示战场国。下方红色为苏联影响力，蓝色为美国影响力，实心色块代表控制。</p>
-  <p>点击手牌直接选择行动，再点地图上的国家操作。若先结算对方事件，先阅读中央的事件结果，确认后在地图下方选择行动。每次操作都会保存。出牌后若仍在做私人选择，可收回手牌。掷骰、查看隐藏信息、交给对方响应或完成出牌后锁定。卡牌说明与一般规则冲突时，以卡牌说明为准。</p>${rulesHTML}`
+  <p>鼠标悬停在牌名或手牌上可预览效果，触屏长按可预览，松手收起。点击手牌直接选择行动，再点地图上的国家操作。若先结算对方事件，先阅读中央的事件结果，确认后在地图下方选择行动。每次操作都会保存。出牌后若仍在做私人选择，可收回手牌。掷骰、查看隐藏信息、交给对方响应或完成出牌后锁定。卡牌说明与一般规则冲突时，以卡牌说明为准。</p>${rulesHTML}`
 
 let state = null
 export function disposeTable() {
   clearTimeout(state?.flashTimer)
   state?.disposeMap?.()
+  state?.hideHover?.()
   state?.clearPanel?.()
   state?.dialog?.close()
   state = null
@@ -248,6 +250,7 @@ export function renderTable(root,room,send) {
     local.dialog.dataset.headline && Number(local.dialog.dataset.headline)
   clearTimeout(local.flashTimer)
   local.disposeMap?.()
+  local.hideHover?.()
   local.clearPanel?.()
   local.dialog?.close()
   const v = room.view
@@ -301,7 +304,8 @@ export function renderTable(root,room,send) {
     button.onclick=()=>setOpen(!local[key])
   }
   fan.onscroll = () => { if (!fan.hidden) local.scroll=fan.scrollLeft }
-  const hideHover=handPreview(next,dialog,id=>detailsCard(id,v))
+  const hideHover=cardPreview(next,dialog,id=>detailsCard(id,v,true))
+  local.hideHover=hideHover
   // Card menus are non-modal, so another card can be picked in one click.
   // Dice rolls and settlement confirmations stay in modal dialogs.
   function clearPanel(){

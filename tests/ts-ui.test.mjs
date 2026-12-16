@@ -362,3 +362,50 @@ test('所有地区组合在不同宽高均包含完整的国家框和高亮',t=>
     }
   }
 })
+
+test('选牌、牌库、记录和持续效果共用预览，长按松手不会选牌',async t=>{
+  const {open,room,q,click,window}=table(t)
+  open()
+  const root=document.querySelector('main')
+  const sent=[]
+  const v=room.view
+  Object.assign(v,{current:43,flags:{106:true},discard:[5,30],removed:[106],
+    enemyHand:[20],peek:[17],options:[5,30].map(card=>({card,value:card}))})
+  renderTable(root,room,a=>sent.push(a))
+  const tip=()=>q('.ts-hover-card')
+  const first='.ts-commands [data-card="5"]'
+  const hover=(selector,pattern)=>{
+    q(selector).dispatchEvent(new window.Event('pointerover',{bubbles:true}))
+    assert.match(tip().textContent,pattern)
+    assert.equal(root.querySelectorAll('.ts-hover-card').length,1)
+  }
+  hover(first,/五年计划/)
+  hover('.ts-commands [data-card="30"]',/非殖民化/)
+  hover('.ts-current',/限制战略武器谈判/)
+  hover('.ts-special [data-card="106"]',/跨回合反复触发/)
+  hover('.ts-special [data-card="20"]',/奥运会/)
+  hover('.ts-special [data-card="17"]',/戴高乐/)
+  hover('.ts-logs [data-read-card="8"]',/菲德尔/)
+  assert.equal(q('dialog').open,false)
+  click('[data-info=piles]')
+  hover('dialog [data-card="5"]',/五年计划/)
+  assert.ok(q('dialog .ts-hover-card'))
+  q('dialog').dispatchEvent(new window.Event('scroll'))
+  assert.equal(tip(),null)
+  click('[data-dismiss]')
+  const item=q(first)
+  function touch(type){
+    item.dispatchEvent(Object.assign(new window.Event(type,{bubbles:true}),{pointerId:1,pointerType:'touch',isPrimary:true}))
+  }
+  touch('pointerdown')
+  await new Promise(resolve=>setTimeout(resolve,440))
+  assert.match(tip().textContent,/五年计划/)
+  touch('pointerup')
+  item.dispatchEvent(new window.MouseEvent('click',{bubbles:true,detail:1}))
+  assert.equal(tip(),null)
+  assert.equal(q('dialog').open,false)
+  assert.deepEqual(sent,[])
+  touch('pointerdown');touch('pointerup');click(first)
+  assert.ok(q('dialog [data-commit]'))
+  assert.deepEqual(sent,[])
+})

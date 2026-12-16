@@ -5,22 +5,25 @@ const escape=text=>String(text??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&l
 const titles=Object.fromEntries(Object.values(cards).map(c=>[c.name,c.id]))
 const labels=Object.keys(titles).sort((a,b)=>b.length-a.length)
 const pattern=new RegExp('('+labels.map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','g')
-export function linkCards(text){
-  return text.split(pattern).map((part,i)=>i%2
-    ?`<button type="button" class="ts-cardlink" data-read-card="${titles[part]}">${escape(part)}</button>`
-    :escape(part)).join('')
+export function linkCards(text,previewOnly=false){
+  return String(text??'').split(pattern).map((part,i)=>{
+    if(i%2===0)return escape(part)
+    const id=titles[part]
+    if(previewOnly)return `<span data-preview-card="${id}" tabindex="0">${escape(part)}</span>`
+    return `<button type="button" class="ts-cardlink" data-read-card="${id}">${escape(part)}</button>`
+  }).join('')
 }
 
 function standing(score){
   return score?names[Number(score>0)]+' '+Math.abs(score)+' VP':'平分'
 }
-function cardFace(c){
+function cardFace(c,live=false){
   if(!c)return ''
   return `<section class="ts-play-face ts-f${c.side}">
     ${c.id<=103?`<img alt="" src="/art/ts/${c.id}.webp">`:''}
     <div><b><span class="ts-ops">${c.scoring?'计':c.ops}</span>${escape(c.name)}${c.star?'*':''}</b>
       <small>#${c.id} · ${c.scoring?'区域计分':names[c.side]||'双方'}${c.scoring?'':'事件'}</small></div>
-    <p>${escape(c.text)}</p></section>`
+    <p>${live?escape(c.text):linkCards(c.text,true)}</p></section>`
 }
 
 function eventChoices(choices=[]){
@@ -54,11 +57,11 @@ function reportHTML(room,r,actionOnly=false){
   const final=!event&&room.result&&r.number===room.view.receipts.at(-1)?.number
   return `<div class="ts-receipt${event?' ts-event-receipt':''}">
     <h2>${title}</h2>
-    ${mode?'<p class="ts-how">'+escape(mode)+'</p>':''}
+    ${mode?'<p class="ts-how">'+linkCards(mode,true)+'</p>':''}
     ${event&&room.view.retract?'<small>仅你可见，仍可收回手牌</small>':''}
     ${actionOnly?'':cardFace(cards[r.card])+eventChoices(event?r.choices:r.eventResult?.choices)}
     ${changes.length?`<div class="ts-result-stats">${changes.map(str=>`<b>${escape(str)}</b>`).join('')}</div>`:''}
-    <div class="ts-report-lines">${entries.map(line=>`<div class="${dice.test(line)?'ts-roll-line':''}">${escape(line)}</div>`).join('')}</div>
+    <div class="ts-report-lines">${entries.map(line=>`<div class="${dice.test(line)?'ts-roll-line':''}">${linkCards(line,true)}</div>`).join('')}</div>
     ${final?`<h3>${room.result.winner==null?'平局':room.result.winner===room.seat?'你赢了':'对手获胜'} · ${escape(room.result.reason)}</h3>`:''}
     ${turn&&!final?'<p>回合结束，军事行动与太空尝试次数重置。双方补牌并选择下一回合的头条。</p>':''}
     </div>`
@@ -95,7 +98,7 @@ export function feedback(room,local,shell,dialog,modal,onReady){
     const notice=document.createElement('div')
     notice.className='ts-flash'
     notice.setAttribute('role','status')
-    notice.innerHTML=`<small>${names[r.actor]} · ${r.kind==='headline'?'头条':'出牌'} · 结算中</small>`+cardFace(cards[r.card])+
+    notice.innerHTML=`<small>${names[r.actor]} · ${r.kind==='headline'?'头条':'出牌'} · 结算中</small>`+cardFace(cards[r.card],true)+
       (roll>=0?`<div class="ts-flash-roll">${latest.slice(roll,roll+5).map(escape).join('<br>')}</div>`:'')
     shell.append(notice)
     local.flashTimer=setTimeout(()=>notice.remove(),4200)
@@ -141,28 +144,97 @@ export function feedback(room,local,shell,dialog,modal,onReady){
   }
 }
 
-export function handPreview(shell,dialog,render){
-  const fan=shell.querySelector('.ts-fan')
-  let active,tip
-  function hide(){tip?.remove();tip=active=null}
-  function show(e){
-    const el=e.target.closest?.('.ts-card')
-    if(!el||el===active||dialog.open||e.pointerType==='touch')return
-    hide()
+// Dialogs are in the browser's top layer. Their previews must live inside
+// the dialog, even when the card list itself is a scrolling element.
+function positionPreview(tip,el){
+  const box=el.getBoundingClientRect(),w=window.innerWidth,h=window.innerHeight
+  const gap=10,edge=8
+  const width=tip.offsetWidth
+  const clamp=(x,max)=>Math.max(edge,Math.min(x,max-edge))
+  const panel=el.closest('.ts-sidebar,dialog')?.getBoundingClientRect()
+  const side=panel&&Math.max(panel.left,w-panel.right)>=width+gap+edge?panel:box
+  const left=side.left-gap-width,right=side.right+gap
+  const beside=left>=edge||right+width<=w-edge
+  const above=box.top-gap,below=box.bottom+gap
+  const vertical=Math.max(above,h-below)-edge
+  const prompt=el.closest('.ts-prompt')?.getBoundingClientRect()
+  const roomAbove=(prompt?.top??box.top)-gap
+  if(tip.scrollHeight>tip.clientHeight||(!beside&&tip.offsetHeight>vertical)||
+    (prompt&&tip.offsetHeight>roomAbove-edge))
+    tip.classList.add('ts-text-preview')
+  const height=tip.offsetHeight
+  let x=box.left+(box.width-width)/2,y=above-height
+  if(prompt&&roomAbove-height>=edge)y=roomAbove-height
+  else if(beside&&(panel||height>vertical)){
+    x=left>=edge?left:right
+    y=box.top+(box.height-height)/2
+  }else if(y<edge&&h-below>above)y=below
+  tip.style.left=clamp(x,w-width)+'px'
+  tip.style.top=clamp(y,h-height)+'px'
+}
+
+export function cardPreview(shell,dialog,render){
+  const selector='[data-card],[data-read-card],[data-preview-card]'
+  let active,tip,press,blocked
+  function hide(){
+    clearTimeout(press?.timer)
+    press=null
+    tip?.remove()
+    tip=active=null
+  }
+  function show(el){
+    if(!el||el===active||!el.isConnected||el.matches(':disabled,.ts-picked'))return
+    if(dialog.open&&!dialog.contains(el)&&!dialog.classList.contains('ts-hand-menu'))return
+    const id=Number(el.dataset.card||el.dataset.readCard||el.dataset.previewCard)
+    if(!cards[id])return
+    tip?.remove()
     active=el
     tip=document.createElement('aside')
     tip.className='ts-hover-card'
     tip.setAttribute('role','tooltip')
-    tip.innerHTML=render(Number(el.dataset.card))
-    shell.append(tip)
-    const box=el.getBoundingClientRect(),width=tip.offsetWidth
-    const left=Math.max(8,Math.min(window.innerWidth-width-8,box.left+(box.width-width)/2))
-    tip.style.left=left+'px'
-    tip.style.top=Math.max(6,box.top-tip.offsetHeight-10)+'px'
+    tip.innerHTML=render(id)
+    const layer=dialog.contains(el)?dialog:shell
+    layer.append(tip)
+    positionPreview(tip,el)
   }
-  fan.addEventListener('pointerover',show)
-  fan.addEventListener('focusin',e=>{if(e.target.matches(':focus-visible'))show(e)})
-  fan.addEventListener('pointerout',e=>{if(!active?.contains(e.relatedTarget))hide()})
-  for(const name of ['focusout','scroll','pointerdown','click','keydown'])fan.addEventListener(name,hide)
+  shell.addEventListener('pointerover',e=>{
+    if(e.pointerType!=='touch'&&!e.buttons)show(e.target.closest(selector))
+  })
+  shell.addEventListener('pointerout',e=>{
+    if(e.pointerType!=='touch'&&active&&!active.contains(e.relatedTarget))hide()
+  })
+  shell.addEventListener('focusin',e=>{
+    if(!press&&e.target.matches(':focus-visible'))show(e.target.closest(selector))
+  })
+  // Keep taps immediate. Only a stationary hold consumes its own release;
+  // scrolling or the next physical tap must never activate a stale choice.
+  shell.addEventListener('pointerdown',e=>{
+    hide()
+    blocked=null
+    const el=e.target.closest(selector)
+    if(!el||e.pointerType!=='touch'||!e.isPrimary)return
+    press={id:e.pointerId,x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
+      show(el)
+      if(active===el)blocked=el
+    },400)}
+  },true)
+  shell.addEventListener('pointermove',e=>{
+    if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)hide()
+  })
+  shell.addEventListener('pointerup',()=>{if(press)hide()})
+  shell.addEventListener('contextmenu',e=>{
+    if(press||blocked?.contains(e.target))e.preventDefault()
+  })
+  shell.addEventListener('click',e=>{
+    hide()
+    if(blocked?.contains(e.target)&&e.detail!==0){
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
+    blocked=null
+  },true)
+  shell.addEventListener('focusout',()=>{if(!press)hide()})
+  for(const name of ['pointercancel','scroll','keydown'])shell.addEventListener(name,hide,true)
+  dialog.addEventListener('close',hide)
   return hide
 }

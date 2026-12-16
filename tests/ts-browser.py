@@ -18,6 +18,15 @@ let s=create({civilWar:true})
 s.hands=[[8,7,22,33,9,10,16,14],[18,20,28,25,35,19,23,26]]
 const seat=location.search==='?us'?1:0
 const act=(seat,value,count)=>{s=play(s,seat,{serial:s.serial,value,count})}
+if(location.search==='?salt'){
+  s.hands=[[8,43,22,33,9,10,16,14],[106,20,28,25,35,19,23,26]]
+  s.discard=[7,5,30,32,13,17,24,103,58,61,44]
+  act(0,'poland',6)
+  act(1,'westgermany',7)
+  act(0,8)
+  act(1,106)
+  act(0,'event:43')
+}
 window.fetch=async (path,options)=>{
   if(path==='/api/me')return Response.json({user:'测试玩家'})
   s=JSON.parse(localStorage.getItem('game'))||s
@@ -234,9 +243,66 @@ def run(browser,name,w,h,touch):
         context.close()
     return True
 
+def preview_cards(browser,name,w,h,touch):
+    context=browser.new_context(viewport=dict(width=w,height=h),has_touch=touch,is_mobile=touch,locale='zh-CN')
+    context.set_default_timeout(3500)
+    context.route('**/*',assets)
+    page=context.new_page()
+    page.goto('https://board.test/?salt#room/TEST01')
+    for _ in range(2):page.locator('[data-ack]').click()
+    tip=page.locator('.ts-hover-card')
+    session=context.new_cdp_session(page) if touch else None
+    def inspect(selector,title):
+        item=page.locator(selector).first
+        item.scroll_into_view_if_needed()
+        if touch:
+            box=item.bounding_box()
+            point={'x':box['x']+box['width']/2,'y':box['y']+box['height']/2}
+            session.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[point]})
+        else:
+            item.hover()
+        tip.wait_for()
+        assert title in tip.inner_text(),(name,title,tip.inner_text())
+        assert tip.evaluate("""el=>{
+            const r=el.getBoundingClientRect()
+            return el.scrollHeight<=el.clientHeight+1 && r.left>=0 && r.top>=0 &&
+                r.right<=innerWidth && r.bottom<=innerHeight && getComputedStyle(el).pointerEvents==='none'
+        }"""),(name,title)
+        if title=='五年计划':
+            assert tip.bounding_box()['y']+tip.bounding_box()['height']<=page.locator('.ts-prompt').bounding_box()['y']
+            page.screenshot(path=OUT/f'{name}-preview.png')
+        if touch:
+            session.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+            tip.wait_for(state='detached')
+            assert not page.locator('.ts-query').is_visible()
+    inspect('.ts-commands [data-card="7"]','社会主义政府')
+    inspect('.ts-commands [data-card="5"]','五年计划')
+    inspect('.ts-current','限制战略武器谈判')
+    if not touch:
+        inspect('.ts-intelligence [data-card="106"]','北美防空司令部')
+        inspect('.ts-logs [data-read-card="8"]','菲德尔')
+        page.mouse.move(2,2)
+        assert not tip.count()
+    page.locator('[data-info=piles]:visible').first.click()
+    inspect('dialog .ts-tags [data-card="7"]','社会主义政府')
+    inspect('dialog .ts-tags [data-card="106"]','可跨回合反复触发')
+    page.locator('dialog .ts-dismiss').click()
+    page.locator('[data-info=logs]:visible').first.click()
+    inspect('dialog [data-read-card="8"]','菲德尔')
+    page.locator('dialog .ts-dismiss').click()
+    item=page.locator('.ts-commands [data-card="7"]')
+    (item.tap if touch else item.click)()
+    assert '社会主义政府' in page.locator('dialog .ts-detailcard').inner_text()
+    assert page.locator('dialog [data-commit]').count()==1
+    context.close()
+    print(name,'card previews OK',flush=True)
+
+
 if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=which('chromium'))
-        results=[run(browser,*d) for d in DEVICES if len(sys.argv)<3 or d[0] in sys.argv[2:]]
+        devices=[d for d in DEVICES if len(sys.argv)<3 or d[0] in sys.argv[2:]]
+        for device in devices:preview_cards(browser,*device)
+        results=[run(browser,*d) for d in devices]
         browser.close()
         assert results and all(results)
