@@ -60,7 +60,6 @@
   font-size:.9rem;font-weight:550;color:#cad4de;min-height:39px;white-space:nowrap;
 }
 .ts-areas button {flex:1;border-bottom:2px solid transparent}
-.ts-areas button[aria-pressed=true] {color:var(--gold);border-bottom-color:currentColor}
 .ts-tools {position:absolute;left:11px;bottom:11px;box-shadow:0 2px 12px #192f3940;background:#0f1b27ed;border:1px solid #c9dbea3d;border-radius:8px;overflow:hidden}
 .ts-tools button {min-width:39px;padding:0 9px;color:white}
 .ts-tools button+button {border-left:1px solid var(--edge)}
@@ -104,7 +103,7 @@
 .ts-label b {flex:1;white-space:nowrap;font-size:var(--letters);font-weight:750}
 .ts-label i {display:grid;place-content:center;width:24px;color:#fef2d6;background:var(--country);align-self:stretch;font-size:20px;font-weight:800;font-style:normal}
 .ts-bg .ts-label {background:var(--country);color:white}
-.ts-bg .ts-label i {background:#e3b962;color:#241f17}
+.ts-bg .ts-label i {background:#d61026;color:white;font-size:22px;font-weight:900;box-shadow:inset 2px 0 #fff4de}
 .ts-chips {display:flex;justify-content:space-around;flex:1;align-items:center}
 .ts-chips > span {color:var(--party);font-size:23px;line-height:26px;min-width:45px;font-weight:800;border-radius:2px;background:#e9dfcb}
 .ts-chips > span.ts-hold {background:var(--party);color:white}

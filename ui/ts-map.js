@@ -6,7 +6,13 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
 const sides = ['苏联','美国']
 const regions = {eu:'欧洲',as:'亚洲',me:'中东',af:'非洲',ca:'中美洲',sa:'南美洲'}
 const subregions = {east:'东欧',west:'西欧',sea:'东南亚'}
-const within = {east:'eu',west:'eu',sea:'as'}
+// 'as' represents the rest of Asia when Southeast Asia is toggled separately.
+const groups = {eu:['west','east'],as:['as','sea']}
+const allAreas = Object.keys(regions).flatMap(id=>groups[id] || [id])
+const membership = Object.fromEntries(ids.map(id=>{
+  const sub = Object.keys(subregions).filter(k=>countries[id][k])
+  return [id,sub.length ? sub : [countries[id].region]]
+}))
 const colors = {
   eu:['#2258a0','#77b4ff'],as:['#a13e2b','#ff9376'],me:['#855019','#ffc86e'],
   af:['#476b2e','#a1d878'],ca:['#784791','#dea4ff'],sa:['#116861','#57d3c0'],
@@ -19,8 +25,7 @@ const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true" width="18" hei
   fit:'M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4M8 9h8v6H8Z',
   score:'M4 20h16M6 16v-4m6 4V4m6 12V8',
   help:'M9 9a3 3 0 1 1 4.5 2.6q-1.5.8-1.5 2.4M12 17v.1M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0',
-  focus:'M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6',
-  branch:'M6 9l6 6 6-6'
+  focus:'M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6'
 }[name]}"/></svg>`
 
 // Layout uses deliberately offset centers to make every territory a separate target.
@@ -190,68 +195,74 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
   }
 }
 
-// Regional inspection is independent of the camera. Subregions reuse the same
-// membership flags as the game, including Finland and Austria in both halves.
-function regionMatches(id,area) {
-  const c = countries[id]
-  if (!c) return false // China is a variant track, not a scoring country.
-  return c.region===area || (Object.hasOwn(subregions,area) && c[area])
-}
-
+// This is a local display preference. It never changes legal targets or scoring.
 function wireRegions(shell,state,openScores) {
   const board = shell.querySelector('.ts-board')
   const tabs = board.querySelectorAll('[data-area]')
+  const all = board.querySelector('[data-all-areas]')
   const scores = board.querySelector('[data-scores]')
-  function select(area) {
-    state.area = area
-    const parent = within[area] || area
+  const selected = state.areas ??= new Set(allAreas)
+  const complete = area => (groups[area] || [area]).every(k=>selected.has(k))
+  function paint() {
+    all.checked = selected.size===allAreas.length
+    all.indeterminate = !all.checked && selected.size>0
     tabs.forEach(btn=>{
-      const k = btn.dataset.area
-      btn.setAttribute('aria-pressed',String(k===area))
-      if (btn.hasAttribute('aria-expanded')) btn.setAttribute('aria-expanded',String(k===parent))
+      const area = btn.dataset.area
+      const partial = groups[area]?.some(k=>selected.has(k))
+      btn.setAttribute('aria-pressed',complete(area) ? 'true' : partial ? 'mixed' : 'false')
     })
-    board.querySelectorAll('[data-children]').forEach(el=>{
-      el.hidden = el.dataset.children!==parent
-    })
-    board.classList.toggle('ts-filtered',!!area)
-    if (area) {
-      board.style.setProperty('--spot',colors[area][1])
-      board.style.setProperty('--spot-ink',colors[area][0])
-    }
-    board.querySelectorAll('[data-place]').forEach(btn=>{
-      btn.classList.toggle('ts-match',!!area && regionMatches(btn.dataset.place,area))
+    board.classList.toggle('ts-filtered',!all.checked)
+    const matches = new Set()
+    board.querySelectorAll('[data-region]').forEach(btn=>{
+      const {place,region} = btn.dataset
+      // A shared country remains visible while either half is selected.
+      const area = complete(region) ? region : membership[place].find(k=>selected.has(k))
+      btn.classList.toggle('ts-match',!!area)
+      if (area) {
+        matches.add(place)
+        btn.style.setProperty('--spot',colors[area][1])
+        btn.style.setProperty('--spot-ink',colors[area][0])
+      }
     })
     board.querySelectorAll('[data-ends]').forEach(line=>{
-      line.classList.toggle('ts-internal',!!area && line.dataset.ends.split(' ').every(id=>regionMatches(id,area)))
+      line.classList.toggle('ts-internal',line.dataset.ends.split(' ').every(id=>matches.has(id)))
     })
-    scores.title = area ? '查看'+(regions[area] || subregions[area])+'所属区域计分' : '查看所有区域计分'
+    const areas = new Set([...selected].map(k=>{
+      if (groups.eu.includes(k)) return 'eu'
+      if (k==='sea' && selected.has('as')) return 'as'
+      return k
+    }))
+    const focus = areas.size===1 ? [...areas][0] : undefined
+    scores.title = focus ? '优先查看'+(regions[focus] || subregions[focus])+'计分' : '查看所有区域计分'
+    scores.onclick = () => openScores(focus)
   }
   tabs.forEach(btn=>btn.onclick=()=>{
-    const area = btn.dataset.area
-    select(state.area===area || within[state.area]===area ? null : area)
+    const area = btn.dataset.area, remove = complete(area)
+    for (const key of groups[area] || [area]) {
+      if (remove) selected.delete(key)
+      else selected.add(key)
+    }
+    paint()
   })
-  scores.onclick = () => {
-    if (!state.area) openScores()
-    else openScores(state.area==='sea'?'sea':within[state.area] || state.area)
+  all.onchange = () => {
+    selected.clear()
+    if (all.checked) allAreas.forEach(key=>selected.add(key))
+    paint()
   }
-  select(state.area || null)
+  paint()
 }
 
 function regionButtons() {
-  function tab(id,name,branch=false) {
-    return tag(`<i aria-hidden="true"></i>${name}${branch?icon('branch'):''}`,
-      `data-area="${id}" aria-pressed="false" ${branch?'aria-expanded="false"':''} style="--swatch:${colors[id][1]}"`)
+  function tab(id) {
+    const name = regions[id] || subregions[id]
+    return tag(name,`data-area="${id}" aria-pressed="true" style="--swatch:${colors[id][1]}"`,
+      subregions[id] ? 'ts-subarea' : '')
   }
   return `<div class="ts-areas" role="group" aria-label="高亮区域">
-    ${Object.entries(regions).map(([key,label])=>{
-      const children = Object.keys(within).filter(id=>within[id]===key)
-      if(!children.length) return tab(key,label)
-      return `<div class="ts-parent-tab">${tab(key,label,true)}
-        <div class="ts-subareas" data-children="${key}" role="group" aria-label="${label}子区域" hidden>
-          ${children.map(id=>tab(id,subregions[id])).join('')}
-        </div>
-      </div>`
-    }).join('')}
+    <label class="ts-all-areas" title="显示所有地区或清空选择"><input type="checkbox" data-all-areas aria-label="显示所有地区" checked>全部</label>
+    <div class="ts-area-group" role="group" aria-label="欧洲及子地区">${tab('eu')}${tab('west')}${tab('east')}</div>
+    <div class="ts-area-group" role="group" aria-label="亚洲及子地区">${tab('as')}${tab('sea')}</div>
+    ${tab('me')}${tab('af')}${tab('ca')}${tab('sa')}
     ${tag(icon('score')+'<span>区域</span>计分','data-scores aria-label="区域计分"','ts-scores')}
   </div>`
 }
@@ -275,23 +286,23 @@ function legend() {
       <span><i class="ts-sample-ussr"></i>相邻苏联</span>
       <span><i class="ts-sample-us"></i>相邻美国</span>
       <span><b>金色框</b>可选目标</span>
-      <span><strong>深色栏</strong>战场国</span>
+      <span><strong>红底稳定度</strong>战场国</span>
     </div>
   </details>`
 }
 
-export function mapBoard(v,targets,local) {
+export function mapBoard(v,targets) {
   const markers = ids.map(id => {
     const c = countries[id], [x,y] = xy[id]
     const owner = control(v,id), active = targets.includes(id)
-    const group = Object.keys(subregions).filter(k=>c[k])
+    const group = membership[id].filter(k=>subregions[k])
     const ribbon = group.map(k=>colors[k][1]).join(',')
     const accent = group.length===2 ? 'linear-gradient(90deg,'+colors.east[1]+' 50%,'+colors.west[1]+' 50%)' : ribbon
-    const label = `${c.name}，${[regions[c.region],...group.map(k=>subregions[k])].join(' · ')}，稳定度 ${c.stability}，苏联 ${v.inf[id][0]}，美国 ${v.inf[id][1]}${active ? '，可操作' : ''}`
+    const label = `${c.name}，${[regions[c.region],...group.map(k=>subregions[k])].join(' · ')}，${c.bg?'战场国，':''}稳定度 ${c.stability}，苏联 ${v.inf[id][0]}，美国 ${v.inf[id][1]}${active ? '，可操作' : ''}`
     return tag(`<span class="ts-label"><b>${esc(c.name)}</b><i>${c.stability}</i></span>
       <span class="ts-chips">${v.inf[id].map((n,i) => `<span class="ts-f${i} ${owner===i?'ts-hold':''}">${n||'·'}</span>`).join('')}</span>`,
       `data-place="${id}" data-node="${id}" data-region="${c.region}" data-subregions="${group.join(' ')}" aria-label="${label}" title="${label}" style="left:${x}px;top:${y}px;--country:${colors[c.region][0]};--ribbon:${accent || colors[c.region][1]};--letters:${Math.max(11,Math.min(19,Math.floor(78/c.name.length)))}px"`,
-      `ts-country${c.bg?' ts-bg':''}${active?' ts-legal':''}${local?.area && regionMatches(id,local.area)?' ts-match':''}`)
+      `ts-country${c.bg?' ts-bg':''}${active?' ts-legal':''}`)
   })
   return `<section class="ts-board" aria-label="世界地图">
     ${regionButtons()}

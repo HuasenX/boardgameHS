@@ -13,38 +13,51 @@
 .ts-routes .ts-line-ussr {stroke:#b31e24}
 .ts-routes .ts-line-us {stroke:#004b99}
 .ts-routes .ts-linked {stroke:#ffec75;stroke-width:10;filter:drop-shadow(0 0 3px #252115)}
-.ts-board .ts-areas {position:relative;z-index:2;align-items:stretch}
-.ts-board .ts-areas button {min-width:0;gap:5px}
-.ts-areas button i {display:block;width:9px;height:9px;background:var(--swatch);border-radius:2px;flex:none}
-.ts-areas button[aria-expanded=true],.ts-areas button[aria-pressed=true] {
-  border-color:var(--swatch);
-  color:var(--swatch);
-  background:#28394c;
+.ts-board {container-type:inline-size}
+.ts-board .ts-areas {
+  display:grid;align-items:stretch;
+  grid-template-columns:4.3rem 2.6fr 2fr 1fr 1fr 1.12fr 1.12fr minmax(5.75rem,1.35fr);
 }
-.ts-parent-tab {position:relative;display:flex;flex:1.18}
-.ts-parent-tab button svg {width:14px;height:14px}
-.ts-parent-tab [aria-expanded=true] svg {transform:rotate(180deg)}
-.ts-subareas {
-  position:absolute;top:100%;left:0;
-  display:flex;
-  align-items:stretch;
-  background:#152333;
-  border:1px solid #44586c;
-  border-radius:0 0 8px 8px;
-  box-shadow:0 3px 12px #0e182957;
-  overflow:hidden;
+.ts-all-areas,.ts-area-group {display:flex;align-items:center;justify-content:center;border-right:1px solid var(--edge)}
+.ts-all-areas {cursor:pointer;gap:5px;font-size:.875rem;user-select:none}
+.ts-all-areas input {accent-color:#ffd27e;margin:0;width:15px;height:15px;cursor:pointer}
+.ts-area-group {align-items:stretch;gap:2px;padding-inline:3px}
+.ts-areas button[data-area] {color:#adbbc9;font-weight:600;outline-offset:-3px}
+.ts-areas button[data-area][aria-pressed=true] {
+  color:var(--swatch);border-bottom-color:var(--swatch);
+  background:color-mix(in srgb,var(--swatch) 13%,#14202d);
 }
-.ts-areas .ts-subareas button {min-width:76px;padding:0 12px}
-.ts-board .ts-scores {
-  border-left:1px solid #405264;
-  flex:1.45;
-  color:#ffe1a7;
-  gap:0;
+.ts-areas button[data-area][aria-pressed=mixed] {border-bottom:2px dashed var(--swatch);color:var(--swatch)}
+.ts-areas button.ts-subarea {
+  flex:.78;align-self:center;font-size:.8125rem;min-height:28px;
+  border:1px solid var(--edge);border-radius:5px;
 }
+.ts-areas button[data-area=sea] {flex:1}
+.ts-areas button.ts-subarea[aria-pressed=true] {border-color:color-mix(in srgb,var(--swatch) 48%,#14202d)}
+.ts-board .ts-scores {border-left:1px solid var(--edge);color:#ffe1a7;gap:0}
 .ts-scores svg {margin-right:5px}
+@media (hover:hover) {
+  .ts-areas button[data-area]:hover,.ts-all-areas:hover {filter:brightness(1.25);background-color:#293d50}
+}
+@container (max-width:42rem) {
+  .ts-board .ts-areas {grid-template-columns:repeat(10,1fr)}
+  .ts-all-areas,.ts-areas > button {grid-column:span 2}
+  .ts-area-group {grid-column:span 4}
+  .ts-area-group:last-of-type {border-right:none}
+  .ts-areas > button {border-top:1px solid var(--edge)}
+  .ts-board .ts-areas button {min-height:34px;font-size:.875rem}
+  .ts-board .ts-areas .ts-subarea {min-height:30px;font-size:.8125rem}
+  .ts-areas .ts-scores span,.ts-board .ts-scores svg {display:none}
+}
 .ts-filtered .ts-routes path:not(.ts-internal,.ts-linked) {opacity:.38}
-.ts-wrap .ts-filtered .ts-country:not(.ts-match,.ts-legal,:hover,:focus-visible) {
-  opacity:.49; filter:grayscale(.47);
+.ts-wrap .ts-filtered [data-region]:not(.ts-match,:hover,:focus-visible) {
+  opacity:.45; filter:grayscale(.6);
+}
+.ts-wrap .ts-filtered [data-region].ts-legal:not(.ts-match) {
+  opacity:1;filter:none;
+}
+.ts-filtered .ts-legal:not(.ts-match,:hover,:focus-visible) > span {
+  opacity:.6;filter:grayscale(.6);
 }
 .ts-wrap .ts-filtered .ts-match {
   --country:var(--spot-ink) !important;
@@ -85,27 +98,14 @@
 }
 .ts-key span i.ts-sample-us {color:#8cc1ff}
 .ts-key b {color:#ffce3d;font-weight:650}
-@media (max-width:1100px) {
-  .ts-board .ts-scores svg {display:none}
-  .ts-board .ts-scores {flex:1.25}
-}
+.ts-key strong {background:#d61026;color:white;padding:1px 4px;border-radius:3px}
 @media (max-width:720px) {
-  .ts-board .ts-areas button {gap:3px}
-  .ts-board .ts-areas button i {width:6px;height:6px}
-  .ts-parent-tab {flex:1}
-  .ts-areas .ts-scores span {display:none}
-  .ts-board .ts-scores {flex:1}
-  .ts-board .ts-parent-tab > button::after {content:'';width:0;height:0;border:3px solid transparent;border-top-color:currentColor;margin-top:4px}
   .ts-key {right:6px;bottom:7px}
   .ts-key summary {min-height:38px;padding:0 9px}
   .ts-key > div {padding:4px 9px}
   .ts-key span {padding:2px 0}
 }
 @media (max-width:410px) {
-  .ts-board .ts-areas button {gap:2px;font-size:.8125rem}
-  .ts-board .ts-areas button i {width:5px;height:5px}
-  .ts-areas .ts-parent-tab {flex:1.04}
-  .ts-board .ts-parent-tab > button::after {border-width:2.5px}
   .ts-board .ts-tools button {min-width:36px;padding-inline:7px}
   .ts-key summary::before {display:none}
 }
