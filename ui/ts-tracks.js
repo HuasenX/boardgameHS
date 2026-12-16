@@ -64,15 +64,18 @@ function restrictions(level) {
 
 export function tracks(room) {
   const v = room.view
+  const [red,blue]=v.roundLimits
+  const total=Math.max(v.ar,red,blue)
+  const rounds='本回合苏联 '+red+' 轮，美国 '+blue+' 轮'
   const phase = room.status==='finished'?'终局':v.phase==='headline'?'头条':
-    v.phase==='action'?'行动 '+v.ar:v.phase==='end'?'回合结算':'初始部署'
+    v.phase==='action'?'行动轮 '+v.ar+' / '+total:v.phase==='end'?'回合结算':'初始部署'
   const leader = v.vp ? sides[Number(v.vp>0)]+' '+Math.abs(v.vp) : '平局'
   const position = Math.max(0,Math.min(100,50+v.vp*2.5))
   return `<div class="ts-tracks">
     <section class="ts-track" aria-label="对局进度">
       ${player(room,0)}
       <div class="ts-numbers">
-        <span>回合 ${v.turn} / 10<b>${phase}</b></span>
+        <span class="tst-turn" title="${rounds}">回合 ${v.turn} / 10<b>${phase}</b></span>
         <span class="ts-vp">
           <button type="button" data-info="scores" title="区域计分预览" aria-label="胜利点${leader}，查看区域计分预览">
             <span>胜利点<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 14h12M4 12V7m4 5V2m4 10V5"/></svg></span><b>${leader}</b>

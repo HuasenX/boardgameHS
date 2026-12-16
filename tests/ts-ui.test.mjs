@@ -101,3 +101,29 @@ test('手牌悬浮、直接重选行动、整张收回、点击历史及政变�
   assert.match(q('.ts-detailcard').textContent,/社会主义/)
   assert.equal(q('[data-commit]'),null)
 })
+
+test('顶部显示当前行动轮和本回合总轮数，同一对局双方看到同一个进度',async ()=>{
+  const {tracks}=await import('../ui/ts-tracks.js')
+  const state=create()
+  state.phase='action'
+  const cases=[
+    [1,1,[0,0],false,6,6],
+    [3,6,[0,0],false,6,6],
+    [4,3,[0,0],false,7,7],
+    [8,5,[0,0],true,7,8],
+    [9,8,[8,6],false,8,7],
+    [9,8,[8,6],true,8,8],
+    [10,7,[8,8],false,7,7]
+  ]
+  for(const [turn,ar,space,oil,red,blue] of cases){
+    Object.assign(state,{turn,ar,space,flags:{86:oil}})
+    for(const seat of [0,1]){
+      const v=view(state,seat)
+      assert.deepEqual(v.roundLimits,[red,blue])
+      const html=tracks({seat,players:['甲','乙'],view:v,status:'playing'})
+      const progress=JSDOM.fragment(html).querySelector('.tst-turn')
+      assert.equal(progress.querySelector('b').textContent,'行动轮 '+ar+' / '+Math.max(red,blue))
+      assert.equal(progress.title,'本回合苏联 '+red+' 轮，美国 '+blue+' 轮')
+    }
+  }
+})

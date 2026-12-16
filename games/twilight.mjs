@@ -618,6 +618,7 @@ export function view(s,p){
     retract:canRecallHeadline(s,p)?s.headlines[p]:s.draft?.p===p?s.draft.card:null,
     civilWar:!!s.civilWar,chinaPoints:s.chinaPoints??0,
     receipts:s.receipts??[],resolving:s.resolving??null,undo:s.undo?.p===p?s.undo.label:null,
+    roundLimits:players.map(seat=>roundLimit(s,seat)),
     optional:s.optional,serial:s.serial,turn:s.turn,ar:s.ar,phase:s.phase,active:s.active,inf:s.inf,vp:s.vp,
     defcon:s.defcon,space:s.space,spaceAttempts:s.spaceAttempts,mil:s.mil,china:s.china,chinaUp:s.chinaUp,
     flags:s.flags,discard:s.discard,removed:s.removed,deckCount:s.deck.length,
