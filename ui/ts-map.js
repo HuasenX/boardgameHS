@@ -21,11 +21,8 @@ const colors = {
 const title = id => countries[id]?.name ?? ({us:'美国',ussr:'苏联'})[id]
 const tag = (text, attr='', cls='') => `<button type="button" class="${cls}" ${attr}>${text}</button>`
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${{
-  minus:'M5 12h14', plus:'M5 12h14m-7-7v14', close:'M6 6l12 12M6 18 18 6',
-  fit:'M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4M8 9h8v6H8Z',
   score:'M4 20h16M6 16v-4m6 4V4m6 12V8',
   help:'M9 9a3 3 0 1 1 4.5 2.6q-1.5.8-1.5 2.4M12 17v.1M22 12a10 10 0 1 0-20 0 10 10 0 1 0 20 0',
-  focus:'M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6'
 }[name]}"/></svg>`
 
 // Layout uses deliberately offset centers to make every territory a separate target.
@@ -77,11 +74,15 @@ function routes(civilWar) {
 }
 const links = [routes(false),routes(true)]
 
-function fit(idsToFit) {
-  const xs = idsToFit.map(id => xy[id][0]), ys = idsToFit.map(id => xy[id][1])
-  const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys)
-  // Leave more room below the group for the floating map controls.
-  return [(r+l)/2,(t+b)/2+24,r-l+186,b-t+166]
+// Include the whole tile, its selection halo and a margin. A single union
+// works for dispersed countries (Canada in Europe) and shared subregions.
+export function regionView(places,width,height) {
+  const points = (places.length ? places : ids).map(id=>xy[id])
+  const xs=points.map(p=>p[0]), ys=points.map(p=>p[1])
+  const l=Math.min(...xs), r=Math.max(...xs), t=Math.min(...ys), b=Math.max(...ys)
+  const span=b-t+96
+  const z=Math.min((width-12)/(r-l+142),(height-12)/span)
+  return {x:(l+r)/2,y:(t+b)/2,z,span}
 }
 
 // The overview uses the same projected coordinates as the interactive board.
@@ -93,28 +94,23 @@ export function navigatorMap(v,targets) {
     return `<circle cx="${x}" cy="${y}" r="${targets.includes(id)?39:25}" fill="${fill}"/>`
   })
   return tag(`<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${dots.join('')}<rect data-window/></svg>`,
-    'data-navigator aria-label="小地图，点击定位，按回车查看全图" title="点击小地图定位 · 金色为可选国家"','ts-navigator')
-}
-
-function locator() {
-  return `<select data-locate aria-label="定位地区" title="快速定位，不改变高亮">
-    <option value="" disabled selected>定位</option>
-    ${['eu','west','east','as','sea','me','af','ca','sa'].map(k=>`<option value="${k}">${regions[k]||subregions[k]}</option>`).join('')}
-  </select>`
+    'data-navigator aria-label="小地图，点击定位，按回车恢复选区" title="点击小地图定位 · 金色为可选国家"','ts-navigator')
 }
 
 // Camera coordinates are expressed in board units. Preserve the inspection point
 // across server updates, even when a placement changes the legal country set.
 export function wireMap(shell, state, targets, openCountry, openScores) {
-  const pane = shell.querySelector('.ts-viewport')
+  const stage = shell.querySelector('.ts-stage')
+  const quick = stage.querySelector('.ts-quick')
+  const pane = stage.querySelector('.ts-viewport')
   const paper = pane.querySelector('.ts-paper')
   const width = () => pane.clientWidth || 960, height = () => pane.clientHeight || 500
   const minZoom = () => Math.min(width()/W,height()/H)
-  const maxZoom = () => Math.max(1.8,minZoom()*2.4)
+  const maxZoom = () => Math.max(2.4,minZoom()*3)
   const clamp = (n,l,h) => Math.min(h,Math.max(n,l))
   const mini = shell.querySelector('[data-navigator]')
   const box = mini.querySelector('[data-window]')
-  let camera = state.camera
+  let camera = state.camera, selectedPlaces
   function paint() {
     const {z} = camera
     const dx = Math.min(width()/2/z,W/2), dy = Math.min(height()/2/z,H/2)
@@ -124,44 +120,39 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
     for (const [key,val] of Object.entries({x:camera.x-dx,y:camera.y-dy,width:2*dx,height:2*dy})) {
       box.setAttribute(key,val)
     }
-    pane.classList.toggle('ts-overview',camera.mode==='fit' || z < .57)
-    paper.classList.toggle('ts-tiny', z < .38)
-    paper.classList.toggle('ts-near', z > .68)
-    shell.querySelectorAll('[data-zoom]').forEach(btn => {
-      btn.disabled = +btn.dataset.zoom > 1 ? z >= maxZoom() : z <= minZoom()
-    })
+    pane.classList.toggle('ts-overview',z < .57)
+    paper.classList.toggle('ts-tiny',z < .38)
   }
-  function move(x,y,z,mode=null) {
-    camera = state.camera = {x,y,z:clamp(z,minZoom(),maxZoom()),mode}
+  function move(x,y,z) {
+    quick.hidden=true
+    camera = state.camera = {x,y,z:clamp(z,minZoom(),maxZoom())}
     paint()
   }
-  // Automatic views keep country names legible. Only an explicit overview or
-  // "all targets" request may shrink a widely spread set to fit the window.
-  function frame(focus) {
-    if (focus==='fit') return move(W/2,H/2,minZoom(),'fit')
-    if (focus==='valid') {
-      const [x,y,w,h] = fit(targets)
-      return move(x,y,Math.min(width()/w,height()/h,1.15),'valid')
-    }
-    const members = ids.filter(id=>countries[id].region===focus || membership[id].includes(focus))
-    // Canada scores in Europe but is plotted across the Atlantic.
-    const [x,y,w,h] = fit(members.filter(id=>id!=='canada'))
-    move(x,y,clamp(Math.min(width()/w,height()/h),.83,1.12))
+  function showCountries() {
+    const visible = selectedPlaces.length ? selectedPlaces : ids
+    const legal = targets.filter(id=>id==='china' ? state.areas.has('as') : visible.includes(id))
+    const list = legal.length ? legal : visible
+    const nodes = new Map([...paper.querySelectorAll('[data-place]')].map(n=>[n.dataset.place,n]))
+    const items = list.map(id=>{
+      const node=nodes.get(id)
+      const color=colors[countries[id]?.region||'as'][0]
+      return tag(node.innerHTML,`data-country="${id}" aria-label="${esc(node.getAttribute('aria-label'))}" style="--country:${color}"`,node.classList.contains('ts-bg')?'ts-bg':'')
+    })
+    quick.innerHTML = `<div><b>${legal.length?'可选国家':'地区速查'} · ${list.length}</b>点击国家查看或操作</div>${items.join('')}`
   }
-  function initialView() {
-    if (targets.length) {
-      const [x,y,w,h] = fit(targets)
-      const scale = Math.min(width()/w,height()/h)
-      if (scale>=.81) return move(x,y,Math.min(scale,1.1))
-      // Anchor on the densest group, not the empty space between continents.
-      const dx=width()/1.7-55, dy=height()/1.7-32
-      const rank = id=>targets.filter(k=>Math.abs(xy[k][0]-xy[id][0])<dx &&
-        Math.abs(xy[k][1]-xy[id][1])<dy).length
-      const best = targets.map(id=>[id,rank(id)]).sort((a,b)=>b[1]-a[1])[0][0]
-      return move(...xy[best],.85)
+  function frame() {
+    // When a wide set is width-limited, use the space below it for touch
+    // targets. Never reduce the scale to make room for this list.
+    const h=stage.clientHeight || height()
+    const {x,y,z,span} = regionView(selectedPlaces,width(),h)
+    const spare = h-span*z-16
+    quick.hidden = !(z<.76 && spare>=114 && h>width()*.85)
+    if (!quick.hidden) {
+      quick.style.height=Math.floor(Math.min(spare,h*.52))+'px'
+      if (!quick.childElementCount) showCountries()
     }
-    if (minZoom()>=.63) move(W/2,H/2,minZoom())
-    else frame('eu')
+    camera = state.camera = {x,y,z:Math.max(minZoom(),z),auto:true}
+    paint()
   }
   function zoom(rate, cx=0, cy=0) {
     const {z} = camera
@@ -169,38 +160,33 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
     camera.x += cx*(1/z-1/next)
     camera.y += cy*(1/z-1/next)
     camera.z = next
-    camera.mode = null
+    camera.auto = false
+    camera.peek = false
     paint()
   }
-  const selection = targets.join(' ')
-  const newTargets = targets.length && selection!==state.targetKey
-  const offScreen = camera && newTargets && targets.every(id =>
-    Math.abs(xy[id][0]-camera.x)*camera.z > width()/2 ||
-    Math.abs(xy[id][1]-camera.y)*camera.z > height()/2)
-  state.targetKey = selection
-  if (camera?.mode==='valid' && (newTargets || !targets.length)) camera.mode=null
+  wireRegions(shell,state,openScores,(places,changed)=>{
+    selectedPlaces=places
+    if (changed) {
+      quick.replaceChildren()
+      quick.scrollTop=0
+    }
+    if (changed || !camera || camera.auto || camera.peek) frame()
+    else paint()
+  })
+  let lastWidth=width()
   function resize() {
-    if (camera.mode) frame(camera.mode)
+    if (camera.auto || camera.peek || width()!==lastWidth) frame()
     else zoom(1)
+    lastWidth=width()
   }
-  if (!camera || offScreen) initialView()
-  else resize()
   const observer = new ResizeObserver(resize)
-  observer.observe(pane)
+  observer.observe(stage)
   state.observer = observer
-  shell.querySelectorAll('[data-zoom]').forEach(btn => btn.onclick = () => zoom(+btn.dataset.zoom))
-  shell.querySelectorAll('[data-frame]').forEach(btn => btn.onclick = () => frame(btn.dataset.frame))
-  const locate = shell.querySelector('[data-locate]')
-  locate.onchange = ()=>{
-    if (locate.value) frame(locate.value)
-    locate.value=''
-  }
   mini.onclick = e=>{
-    if (!e.detail) return frame('fit')
+    if (!e.detail) return frame()
     const r = mini.querySelector('svg').getBoundingClientRect()
     move((e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height,Math.max(.88,camera.z))
   }
-  wireRegions(shell,state,openScores)
   pane.onwheel = ev => {
     ev.preventDefault()
     const rect = pane.getBoundingClientRect()
@@ -248,7 +234,9 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
         camera.y+(e.clientY-r.top-height()/2)/camera.z
       ]
       move(...point,.93)
+      camera.peek=true
     } else if (btn) openCountry(btn.dataset.place)
+    else if (!camera.auto) frame()
   }
   pane.onfocusin = e => {
     const id = e.target.dataset.place
@@ -266,14 +254,14 @@ export function wireMap(shell, state, targets, openCountry, openScores) {
 }
 
 // This is a local display preference. It never changes legal targets or scoring.
-function wireRegions(shell,state,openScores) {
+function wireRegions(shell,state,openScores,onSelection) {
   const board = shell.querySelector('.ts-board')
   const tabs = board.querySelectorAll('[data-area]')
   const all = board.querySelector('[data-all-areas]')
   const scores = board.querySelector('[data-scores]')
   const selected = state.areas ??= new Set(allAreas)
   const complete = area => (groups[area] || [area]).every(k=>selected.has(k))
-  function paint() {
+  function paint(changed=true) {
     all.checked = selected.size===allAreas.length
     all.indeterminate = !all.checked && selected.size>0
     tabs.forEach(btn=>{
@@ -305,8 +293,11 @@ function wireRegions(shell,state,openScores) {
     const focus = areas.size===1 ? [...areas][0] : undefined
     scores.title = focus ? '优先查看'+(regions[focus] || subregions[focus])+'计分' : '查看所有区域计分'
     scores.onclick = () => openScores(focus)
+    onSelection([...matches],changed)
   }
   tabs.forEach(btn=>btn.onclick=()=>{
+    // From the overview the first click focuses one region immediately.
+    if (all.checked) selected.clear()
     const area = btn.dataset.area, remove = complete(area)
     for (const key of groups[area] || [area]) {
       if (remove) selected.delete(key)
@@ -319,7 +310,7 @@ function wireRegions(shell,state,openScores) {
     if (all.checked) allAreas.forEach(key=>selected.add(key))
     paint()
   }
-  paint()
+  paint(false)
 }
 
 function regionButtons() {
@@ -328,12 +319,13 @@ function regionButtons() {
     return tag(name,`data-area="${id}" aria-pressed="true" style="--swatch:${colors[id][1]}"`,
       subregions[id] ? 'ts-subarea' : '')
   }
-  return `<div class="ts-areas" role="group" aria-label="高亮区域">
+  return `<div class="ts-areas" role="group" aria-label="高亮并定位地区，可多选">
     <label class="ts-all-areas" title="显示所有地区或清空选择"><input type="checkbox" data-all-areas aria-label="显示所有地区" checked>全部</label>
     <div class="ts-area-group" role="group" aria-label="欧洲及子地区">${tab('eu')}${tab('west')}${tab('east')}</div>
     <div class="ts-area-group" role="group" aria-label="亚洲及子地区">${tab('as')}${tab('sea')}</div>
     ${tab('me')}${tab('af')}${tab('ca')}${tab('sa')}
-    ${tag(icon('score')+'<span>区域</span>计分','data-scores aria-label="区域计分"','ts-scores')}
+    <div class="ts-map-info">${tag(icon('score')+'<span>区域</span>计分','data-scores aria-label="区域计分"','ts-scores')}
+      ${tag(icon('help'),'data-info="guide" aria-label="图例与规则速查" title="图例与规则速查"')}</div>
   </div>`
 }
 
@@ -347,9 +339,8 @@ function chinaMarker(v,targets) {
     `ts-country ts-china${active?' ts-legal':''}`)
 }
 
-function legend() {
-  return `<details class="ts-key">
-    <summary>图例</summary>
+export function legend() {
+  return `<div class="ts-key">
     <div>
       <span><i></i>同区相邻</span>
       <span><i class="ts-sample-cross"></i>跨区相邻</span>
@@ -358,7 +349,7 @@ function legend() {
       <span><b>金色框</b>可选目标</span>
       <span><strong>红底稳定度</strong>战场国</span>
     </div>
-  </details>`
+  </div>`
 }
 
 export function mapBoard(v,targets) {
@@ -376,7 +367,7 @@ export function mapBoard(v,targets) {
   })
   return `<section class="ts-board" aria-label="世界地图">
     ${regionButtons()}
-    <div class="ts-viewport"><div class="ts-paper">
+    <div class="ts-stage"><div class="ts-viewport"><div class="ts-paper">
       <div class="ts-print"></div>
       <span class="ts-ocean" style="top:38%;left:5%">太平洋</span>
       <span class="ts-ocean" style="top:29%;left:27%">大西洋</span>
@@ -385,16 +376,7 @@ export function mapBoard(v,targets) {
       ${links[Number(!!v.civilWar)]}
       ${['ussr','us'].map((id,i) => `<span data-node="${id}" class="ts-super ts-f${i}" style="left:${xy[id][0]}px;top:${xy[id][1]}px">★　${sides[i]}　★</span>`).join('')}
       ${markers.join('')}${chinaMarker(v,targets)}
-    </div></div>
-    <div class="ts-tools">
-      ${tag(icon('minus'),'data-zoom=".74" aria-label="缩小地图"')}
-      ${tag(icon('plus'),'data-zoom="1.35" aria-label="放大地图"')}
-      ${tag(icon('fit')+'<span>全图</span>','data-frame="fit" aria-label="查看全图" title="查看全图，点击地图放大"')}
-      ${locator()}
-      ${targets.length ? tag(icon('focus')+'<span>目标</span>','data-frame="valid" aria-label="定位可选国家" title="显示全部可选国家"'):''}
-      ${tag(icon('help'),'data-info="guide" aria-label="地图与规则速查"')}
-    </div>
-    ${legend()}
+    </div></div><div class="ts-quick" hidden></div></div>
   </section>`
 }
 

@@ -53,16 +53,13 @@
 .ts-numbers .ts-d3 b {color:var(--gold)}
 .ts-numbers :is(.ts-d2,.ts-d1) b {color:#ff8c7b}
 .ts-board {grid-area:map;position:relative;display:flex;flex-direction:column}
-.ts-areas,.ts-inspect,.ts-tools,.ts-handlabel > div {display:flex}
+.ts-areas,.ts-inspect,.ts-handlabel > div {display:flex}
 .ts-areas {background:#14202d;border-bottom:1px solid var(--edge)}
-.ts-areas button,.ts-tools button,.ts-inspect button,.ts-handlabel button {
+.ts-areas button,.ts-inspect button,.ts-handlabel button {
   display:flex;justify-content:center;align-items:center;gap:6px;
   font-size:.9rem;font-weight:550;color:#cad4de;min-height:39px;white-space:nowrap;
 }
 .ts-areas button {flex:1;border-bottom:2px solid transparent}
-.ts-tools {position:absolute;left:11px;bottom:11px;box-shadow:0 2px 12px #192f3940;background:#0f1b27ed;border:1px solid #c9dbea3d;border-radius:8px;overflow:hidden}
-.ts-tools button {min-width:39px;padding:0 9px;color:white}
-.ts-tools button+button {border-left:1px solid var(--edge)}
 .ts-viewport {
   flex:1;position:relative;overflow:clip;isolation:isolate;touch-action:none;
   user-select:none;-webkit-user-select:none;cursor:grab;overscroll-behavior:contain;
@@ -198,7 +195,7 @@
 .ts-progress {width:100%;border-collapse:collapse;text-align:center;font-size:.88rem;margin-top:14px}
 .ts-progress td,.ts-progress th {padding:7px 0;border-bottom:1px solid #d5cdb7}
 @media (hover:hover) {
-  .ts-areas button:hover,.ts-tools button:hover,.ts-inspect button:hover,.ts-handlabel button:hover {background:#2a3e51;color:#fff}
+  .ts-areas button:hover,.ts-inspect button:hover,.ts-handlabel button:hover {background:#2a3e51;color:#fff}
   .ts-wrap .ts-country:hover {z-index:2;outline:5px solid white;box-shadow:0 5px 16px #172436b8}
   .ts-card:hover {transform:translateY(-3px);filter:brightness(1.06)}
   .ts-modal .ts-option:hover,.ts-prompt button:hover,.ts-modal .ts-tags button:hover,.ts-modal .ts-dismiss:hover {filter:brightness(1.18)}
@@ -244,8 +241,6 @@
   .ts-prompt .ts-option,.ts-candidates button {font-size:.875rem;min-height:36px;padding:5px 7px}
   .ts-areas button {min-height:36px;font-size:.875rem}
   .ts-areas svg {display:none}
-  .ts-tools {left:6px;bottom:7px}
-  .ts-tools button {min-height:36px}
   .ts-hand {gap:4px}
   .ts-handlabel {font-size:.875rem;padding-left:2px}
   .ts-handlabel > div {flex-direction:column}
@@ -280,4 +275,27 @@
   .ts-inspect button {min-height:34px;font-size:.8125rem}
   .ts-card .ts-picture {display:none}
   .ts-card {justify-content:center}
+}
+
+@media (max-width:720px) and (orientation:portrait) {
+  .ts-wrap:has(.ts-prompt .ts-opts) {
+    grid-template-rows:max-content minmax(180px,1fr) 184px var(--cards);
+  }
+  .ts-prompt .ts-private {justify-content:space-between}
+  .ts-private .ts-retract {margin-block:2px}
+  .ts-prompt .ts-opts {margin-top:4px}
+}
+@media (min-width:600px) and (max-height:550px) {
+  .ts-wrap .ts-modal:has(.ts-query) {width:min(760px,96vw)}
+  .ts-dialogInner:has(.ts-query) {
+    display:grid;grid-template-columns:1.2fr 1fr;column-gap:18px;
+    grid-template-rows:auto 1fr;padding:14px 16px;
+  }
+  .ts-dialogInner:has(.ts-query) > :first-child + :is(.ts-detailcard,.ts-details) {grid-row:1/3}
+  .ts-dialogInner:has(.ts-query) .ts-query {padding:0;margin:0 35px 0 0;border:0}
+  .ts-dialogInner:has(.ts-query) .ts-opts {align-content:start;grid-column:2}
+  .ts-dialogInner:has(.ts-query) .ts-error {grid-column:1/-1}
+  .ts-dialogInner:has(.ts-query) .ts-detailcard .ts-picture {height:68px}
+  .ts-dialogInner:has(.ts-query) .ts-detailcard p {font-size:.94rem;margin-top:5px}
+  .ts-dialogInner:has(.ts-query) .ts-detailcard > span {margin-block:4px}
 }

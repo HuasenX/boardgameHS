@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {JSDOM} from 'jsdom'
 import {create,play,view,logs} from '../games/twilight.mjs'
 import {renderTable,disposeTable} from '../ui/ts.js'
+import {regionView} from '../ui/ts-map.js'
 
 function table(t){
   const {window}=new JSDOM('<main></main>',{url:'https://test.invalid/'})
@@ -41,11 +42,11 @@ function table(t){
   return {render,act,q,click,choose,open,room,window}
 }
 
-test('分区切换不缩放，子区、连线、太空奖励、核危机禁区与计分可以随时查看',t=>{
+test('分区切换自动取景，子区、连线、太空奖励、核危机禁区与计分可以随时查看',t=>{
   const {render,q,click}=table(t)
   render()
   assert.equal(document.querySelectorAll('[data-place]').length,85)
-  assert.equal(document.querySelectorAll('.ts-bg .ts-label i').length,29)
+  assert.equal(document.querySelectorAll('.ts-paper .ts-bg .ts-label i').length,29)
   assert.match(q('[data-place=thailand]').title,/战场国，稳定度 2/)
   assert.doesNotMatch(q('[data-place=turkey]').title,/战场国/)
   const before=q('.ts-paper').style.transform
@@ -55,7 +56,7 @@ test('分区切换不缩放，子区、连线、太空奖励、核危机禁区�
   click('[data-area=sea]')
   assert.ok(q('[data-place=thailand].ts-match'))
   assert.equal(q('[data-place=taiwan].ts-match'),null)
-  assert.equal(q('.ts-paper').style.transform,before)
+  assert.notEqual(q('.ts-paper').style.transform,before)
   click('[data-area=sea]')
   assert.ok(q('[data-place=turkey].ts-match'))
   click('[data-area=west]')
@@ -80,7 +81,7 @@ test('默认全选、部分选取、东西欧重叠及跨区多选，棋盘更�
   assert.equal(count('[data-area][aria-expanded],.ts-areas [hidden]'),0)
   assert.equal(count('.ts-match'),84)
   assert.ok(!q('.ts-filtered'))
-  toggle('west')
+  toggle('east')
   assert.equal(status('eu'),'mixed')
   assert.ok(matches('finland') && matches('austria') && !matches('turkey'))
   assert.ok(all().indeterminate)
@@ -89,6 +90,7 @@ test('默认全选、部分选取、东西欧重叠及跨区多选，棋盘更�
   assert.ok(!matches('finland') && !matches('austria'))
   assert.ok(q('[data-place=poland].ts-legal'))
   toggle('west')
+  toggle('as')
   toggle('sea')
   render()
   assert.ok(matches('finland') && matches('austria') && matches('turkey'))
@@ -205,7 +207,7 @@ test('房间和太空默认折叠，手牌跟随操作，布局随局面刷新�
   assert.ok(q('.ts-fan [data-card]'))
 })
 
-test('笔记本和手机尺寸的地图保持局部可读，地区定位与筛选分离，全图点击放大',t=>{
+test('取景随地区组合变化、跨区全覆盖、全图点按放大后恢复',t=>{
   const {render,q,click,window,room}=table(t)
   let w,h
   Object.defineProperties(window.HTMLElement.prototype,{
@@ -217,30 +219,33 @@ test('笔记本和手机尺寸的地图保持局部可读，地区定位与筛�
   for ([w,h] of [[984,490],[360,340],[596,210]]) {
     room.id='TEST'+w
     render()
-    assert.ok(zoom()>=.8)
-    assert.ok(viewport()[2]<2400)
-    click('[data-area=af]')
-    const locator=q('[data-locate]')
-    for (const opt of [...locator.options].slice(1)){
-      locator.value=opt.value
-      locator.dispatchEvent(new window.Event('change'))
-      assert.ok(zoom()>=.8)
-      assert.equal(locator.value,'')
-      assert.ok(viewport().every(Number.isFinite))
+    const full=zoom()
+    assert.equal(q('[data-locate],.ts-tools,[data-frame],[data-zoom]'),null)
+    click('[data-area=eu]')
+    assert.ok(zoom()>full)
+    assert.ok(q('[data-place=canada].ts-match'))
+    assert.equal(q('[data-place=iran].ts-match'),null)
+    const europe=zoom()
+    click('[data-area=as]')
+    assert.ok(zoom()<=europe)
+    const [vx,vy,vw,vh]=viewport()
+    for(const btn of window.document.querySelectorAll('.ts-match')){
+      const x=parseFloat(btn.style.left),y=parseFloat(btn.style.top)
+      assert.ok(x-67>=vx && x+67<=vx+vw && y-44>=vy && y+44<=vy+vh,btn.dataset.place)
     }
-    assert.equal(q('[data-area=af]').getAttribute('aria-pressed'),'false')
     const local=viewport()
     render()
     assert.deepEqual(viewport(),local)
-    click('[data-frame=fit]')
-    assert.ok(Math.abs(zoom()-Math.min(w/2400,h/1280))<.0001)
+    click('[data-all-areas]')
+    assert.equal(zoom(),full)
     assert.ok(q('.ts-viewport.ts-overview'))
     q('[data-place=poland]').dispatchEvent(new window.MouseEvent('click',{bubbles:true,detail:1}))
     assert.ok(zoom()>.9 && !q('dialog').open)
     click('[data-place=poland]')
     assert.ok(q('dialog').open)
     q('dialog').close()
-    click('[data-frame=valid]')
+    render()
+    assert.equal(zoom(),full)
     const [x,y,width,height]=viewport()
     for (const node of window.document.querySelectorAll('.ts-legal')){
       assert.ok(parseFloat(node.style.left)>=x && parseFloat(node.style.left)<=x+width)
@@ -250,5 +255,25 @@ test('笔记本和手机尺寸的地图保持局部可读，地区定位与筛�
     q('[data-navigator]').dispatchEvent(new window.MouseEvent('click',{bubbles:true,detail:1,clientX:120,clientY:40}))
     const [left,top,bw,bh]=viewport()
     assert.ok(Math.abs(left+bw/2-1920)<100 && Math.abs(top+bh/2-640)<1)
+  }
+})
+
+test('所有地区组合在不同宽高均包含完整的国家框和高亮',t=>{
+  const {render,window}=table(t)
+  render()
+  const keys=['west','east','as','sea','af','me','ca','sa']
+  const nodes=[...window.document.querySelectorAll('[data-region]')].map(el=>({
+    id:el.dataset.place,x:parseFloat(el.style.left),y:parseFloat(el.style.top),
+    mask:(el.dataset.subregions || el.dataset.region).split(' ').reduce((m,k)=>m|(1<<keys.indexOf(k)),0)
+  }))
+  for(let mask=1;mask<256;mask++){
+    const selected=nodes.filter(n=>n.mask&mask)
+    for(const [w,h] of [[984,490],[380,380],[615,168],[810,718],[1540,800]]){
+      const {x,y,z}=regionView(selected.map(n=>n.id),w,h)
+      assert.ok(z>0 && Number.isFinite(z))
+      for(const node of selected){
+        assert.ok((Math.abs(node.x-x)+67)*z<w/2 && (Math.abs(node.y-y)+44)*z<h/2)
+      }
+    }
   }
 })

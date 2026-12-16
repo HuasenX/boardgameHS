@@ -16,7 +16,7 @@
 .ts-board {container-type:inline-size}
 .ts-board .ts-areas {
   display:grid;align-items:stretch;
-  grid-template-columns:4.3rem 2.6fr 2fr 1fr 1fr 1.12fr 1.12fr minmax(5.75rem,1.35fr);
+  grid-template-columns:4.3rem 2.6fr 2fr 1fr 1fr 1.12fr 1.12fr minmax(8.5rem,1.6fr);
 }
 .ts-all-areas,.ts-area-group {display:flex;align-items:center;justify-content:center;border-right:1px solid var(--edge)}
 .ts-all-areas {cursor:pointer;gap:5px;font-size:.875rem;user-select:none}
@@ -34,20 +34,23 @@
 }
 .ts-areas button[data-area=sea] {flex:1}
 .ts-areas button.ts-subarea[aria-pressed=true] {border-color:color-mix(in srgb,var(--swatch) 48%,#14202d)}
-.ts-board .ts-scores {border-left:1px solid var(--edge);color:#ffe1a7;gap:0}
+.ts-map-info {display:flex;border-left:1px solid var(--edge)}
+.ts-map-info button[data-info] {flex:0 0 34px;color:#c5d4e1}
+.ts-board .ts-scores {color:#ffe1a7;gap:0}
 .ts-scores svg {margin-right:5px}
 @media (hover:hover) {
   .ts-areas button[data-area]:hover,.ts-all-areas:hover {filter:brightness(1.25);background-color:#293d50}
 }
 @container (max-width:42rem) {
   .ts-board .ts-areas {grid-template-columns:repeat(10,1fr)}
-  .ts-all-areas,.ts-areas > button {grid-column:span 2}
+  .ts-all-areas,.ts-areas > button,.ts-map-info {grid-column:span 2}
   .ts-area-group {grid-column:span 4}
   .ts-area-group:last-of-type {border-right:none}
   .ts-areas > button {border-top:1px solid var(--edge)}
   .ts-board .ts-areas button {min-height:34px;font-size:.875rem}
   .ts-board .ts-areas .ts-subarea {min-height:30px;font-size:.8125rem}
   .ts-areas .ts-scores span,.ts-board .ts-scores svg {display:none}
+  .ts-map-info button[data-info] {flex-basis:30px}
 }
 .ts-filtered .ts-routes path:not(.ts-internal,.ts-linked) {opacity:.38}
 .ts-wrap .ts-filtered [data-region]:not(.ts-match,:hover,:focus-visible) {
@@ -76,19 +79,8 @@
 }
 .ts-board .ts-china .ts-label {color:#652218;background:#efd09f}
 .ts-china .ts-chips span {min-width:80px;font-size:20px}
-.ts-key {position:absolute;right:11px;bottom:11px;z-index:1}
-.ts-key summary,.ts-key > div {
-  background:#0f1b27ed;border:1px solid #c9dbea3d;color:white;
-  border-radius:8px;font-size:.875rem;
-  box-shadow:0 2px 12px #192f3940;
-}
-.ts-key summary {display:flex;align-items:center;gap:6px;min-height:41px;padding:0 12px;list-style:none;cursor:pointer}
-.ts-key summary::-webkit-details-marker {display:none}
-.ts-key summary::before {
-  content:'';width:14px;height:2px;background:#dccda4;
-  box-shadow:0 -5px 0 #ff9777,0 5px 0 #91c1fe;
-}
-.ts-key > div {position:absolute;bottom:calc(100% + 4px);right:0;min-width:148px;padding:7px 11px}
+.ts-key {color:white;background:#192b3b;border-radius:8px;margin:14px 0;padding:9px 12px;font-size:.875rem}
+.ts-key > div {display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between}
 .ts-key span {display:flex;align-items:center;gap:10px;padding:3px 0;white-space:nowrap}
 .ts-key span i {display:block;width:44px;height:4px;background:#a5b7c4}
 .ts-key span i.ts-sample-cross {background:repeating-linear-gradient(90deg,#f59647 0 6px,transparent 6px 10px)}
@@ -99,16 +91,6 @@
 .ts-key span i.ts-sample-us {color:#8cc1ff}
 .ts-key b {color:#ffce3d;font-weight:650}
 .ts-key strong {background:#d61026;color:white;padding:1px 4px;border-radius:3px}
-@media (max-width:720px) {
-  .ts-key {right:6px;bottom:7px}
-  .ts-key summary {min-height:38px;padding:0 9px}
-  .ts-key > div {padding:4px 9px}
-  .ts-key span {padding:2px 0}
-}
-@media (max-width:410px) {
-  .ts-board .ts-tools button {min-width:36px;padding-inline:7px}
-  .ts-key summary::before {display:none}
-}
 /* Subregions have a separate ribbon so the country header still shows the
    primary scoring area. Austria and Finland show a split stripe. */
 .ts-board [data-subregions]:not([data-subregions=""])::after {
@@ -127,27 +109,7 @@
 }
 .ts-navigator svg {width:100%;background:url('./earth.svg') center/cover no-repeat}
 .ts-navigator rect {fill:#ebfbff18;stroke:#fff;stroke-width:1.6;vector-effect:non-scaling-stroke}
-.ts-tools select {
-  background:#172838;color:white;border:0;border-inline:1px solid var(--edge);
-  padding-inline:6px;cursor:pointer;font-size:.875rem;width:72px;outline-offset:-3px;
-}
-.ts-tools select option {color:white;background:#172838}
-.ts-tools [data-frame] {gap:4px}
 .ts-viewport.ts-overview,.ts-viewport.ts-overview button {cursor:zoom-in}
-.ts-overview::after {
-  content:'点击地图放大';position:absolute;top:7px;left:50%;transform:translateX(-50%);
-  border-radius:5px;color:white;background:#172838db;pointer-events:none;
-  padding:3px 10px;font-size:.8125rem;white-space:nowrap;
-}
-@container (max-width:28rem) {
-  .ts-tools {left:4px;bottom:5px}
-  .ts-tools [data-frame] svg,.ts-key summary::before {display:none}
-  .ts-tools [data-frame] {font-size:.875rem}
-  .ts-board .ts-tools button {min-width:33px;padding-inline:6px}
-  .ts-tools select {width:61px;padding-inline:2px}
-  .ts-key {right:4px;bottom:5px}
-  .ts-key summary {padding-inline:6px}
-}
 @media (max-width:940px),(max-height:550px) {
   .ts-navigator {display:none}
   .ts-navigation {border-left:1px solid var(--edge)}
@@ -156,4 +118,40 @@
   .ts-navigation {border:0;border-top:1px solid var(--edge)}
   .ts-navigation .ts-inspect {flex-direction:row}
   .ts-navigation .ts-inspect button+button {border:0;border-left:1px solid var(--edge)}
+}
+.ts-stage {flex:1;min-height:0;display:flex;flex-direction:column}
+.ts-quick {
+  flex:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;
+  align-content:start;overflow:auto;overscroll-behavior:contain;padding:4px 9px 9px;
+  background:#121e2a;border-top:1px solid var(--edge);
+}
+.ts-quick > div {
+  position:sticky;top:-4px;background:#121e2a;
+  grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;
+  min-height:33px;color:var(--muted);font-size:.8125rem
+}
+.ts-quick > div b {color:var(--gold);font-size:.9rem}
+.ts-quick button {border-radius:5px;overflow:hidden;background:#f8edd4;color:#211f1c;--letters:14px}
+.ts-quick .ts-label i {font-size:1rem}
+.ts-quick .ts-chips {padding:3px}
+.ts-quick .ts-chips > span {font-size:1rem;line-height:22px;min-width:43%}
+.ts-map-info button[data-info] svg {display:block}
+@media (orientation:landscape) and (max-height:550px) {
+  @container (min-width:34rem) {
+    .ts-board .ts-areas {
+      grid-template-columns:55px 2.7fr 2.1fr .9fr .9fr 1.15fr 1.15fr 66px;
+    }
+    .ts-areas .ts-area-group {grid-column:auto;padding-inline:2px}
+    .ts-board .ts-areas button[data-area] {font-size:.8125rem}
+    .ts-areas .ts-map-info,.ts-areas .ts-all-areas,.ts-board .ts-areas > button {grid-column:auto}
+  }
+}
+
+@container (min-width:40rem) {
+  .ts-quick {grid-template-columns:repeat(3,1fr);gap:9px;padding-inline:16px}
+  .ts-quick button {--letters:17px}
+  .ts-quick .ts-label {min-height:36px}
+  .ts-quick .ts-label i {width:36px}
+  .ts-quick .ts-chips {padding:6px}
+  .ts-quick .ts-chips > span {font-size:1.125rem;line-height:30px}
 }
